@@ -7,7 +7,7 @@
 
 <p align="center">
   <strong>Układ Słoneczny w dowolnej chwili od Sputnika: misje odtwarzane po prawdziwych trajektoriach, satelity na orbicie i każdy start orbitalny.</strong><br>
-  <em>Układ Słoneczny w dowolnej chwili od Sputnika: misje odtwarzane po prawdziwych trajektoriach, satelity na orbicie i każdy start orbitalny.</em>
+  <em>The Solar System at any moment since Sputnik: missions replayed along their real trajectories, satellites in orbit and every orbital launch.</em>
 </p>
 
 <p align="center">
