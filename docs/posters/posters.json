@@ -11,12 +11,56 @@
       "title": "Cała era kosmiczna *w trzech wymiarach*",
       "lead": "Układ Słoneczny w dowolnej chwili od Sputnika: odtwarzanie misji po prawdziwych trajektoriach, satelity na orbicie i wszystkie starty orbitalne.",
       "shots": [
-        { "src": "../screenshots/windows/01-ziemia.png", "caption": "Satelity na orbicie" },
-        { "src": "../screenshots/windows/02-voyager-2.png", "caption": "Wielka podróż Voyagera 2" },
-        { "src": "../screenshots/windows/03-starty.png", "caption": "Starty i kosmodromy" }
+        {
+          "src": "../screenshots/windows/01-ziemia.png",
+          "caption": "Satelity na orbicie"
+        },
+        {
+          "src": "../screenshots/windows/02-voyager-2.png",
+          "caption": "Wielka podróż Voyagera 2"
+        },
+        {
+          "src": "../screenshots/windows/03-starty.png",
+          "caption": "Starty i kosmodromy"
+        }
       ],
-      "features": ["trajektorie JPL Horizons", "85 misji od 1957 r.", "60 tys. obiektów SATCAT", "SGP4", "starty z każdego roku", "polski i angielski"],
-      "meta": "Windows 10 i 11"
+      "features": [
+        "trajektorie JPL Horizons",
+        "85 misji od 1957 r.",
+        "60 tys. obiektów SATCAT",
+        "SGP4",
+        "starty z każdego roku",
+        "polski i angielski"
+      ],
+      "meta": "Windows 10 i 11",
+      "en": {
+        "file": "windows-en.png",
+        "title": "The whole space age *in three dimensions*",
+        "lead": "The Solar System at any moment since Sputnik: missions replayed along real trajectories, satellites in orbit and every orbital launch.",
+        "features": [
+          "JPL Horizons trajectories",
+          "85 missions since 1957",
+          "60k SATCAT objects",
+          "SGP4",
+          "launches of every year",
+          "Polish and English"
+        ],
+        "meta": "Windows 10 and 11",
+        "shots": [
+          {
+            "caption": "Satellites in orbit"
+          },
+          {
+            "caption": "Voyager 2's Grand Tour"
+          },
+          {
+            "caption": "Launches and spaceports"
+          }
+        ]
+      }
     }
-  ]
+  ],
+  "en": {
+    "label": "3D space mission atlas"
+  }
 }
