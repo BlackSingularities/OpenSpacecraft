@@ -1,12 +1,25 @@
-# OpenSpacecraft — atlas misji kosmicznych 3D
+<!-- header:start -->
+<h1 align="center">OpenSpacecraft</h1>
 
-<!-- posters:start -->
 <p align="center">
-  <img src="docs/posters/windows.png" alt="OpenSpacecraft – Windows" width="460">
+  <a href="https://redzikowski.com/portfolio/openspacecraft"><img src="docs/readme/icon.png" alt="OpenSpacecraft" width="128" height="128"></a>
 </p>
 
-<p align="center"><a href="https://redzikowski.com/portfolio/openspacecraft">redzikowski.com/portfolio/openspacecraft</a></p>
-<!-- posters:end -->
+<p align="center">
+  <strong>Układ Słoneczny w dowolnej chwili od Sputnika: misje odtwarzane po prawdziwych trajektoriach, satelity na orbicie i każdy start orbitalny.</strong><br>
+  <em>Układ Słoneczny w dowolnej chwili od Sputnika: misje odtwarzane po prawdziwych trajektoriach, satelity na orbicie i każdy start orbitalny.</em>
+</p>
+
+<p align="center">
+  <a href="https://redzikowski.com/portfolio/openspacecraft"><img alt="download" src="https://img.shields.io/github/v/release/BlackSingularities/OpenSpacecraft?label=download&color=fe7d37&filter=v*"></a>
+  <a href="https://buycoffee.to/adamredzikowski"><img alt="support buycoffee.to" src="https://img.shields.io/badge/support-buycoffee.to-ff5f5f"></a>
+  <img alt="Windows 10+" src="https://img.shields.io/badge/Windows-10%2B-0078D4">
+</p>
+
+<p align="center">
+  <img src="docs/readme/screenshot-1.webp" alt="Ziemia z dziesiątkami tysięcy obiektów na orbicie, katalog misji i oś czasu" width="860">
+</p>
+<!-- header:end -->
 
 Natywny program dla Windows (Rust, wgpu, egui): trójwymiarowy Układ Słoneczny w dowolnej chwili od startu Sputnika do 2100 r., z bazą misji kosmicznych odtwarzanych po prawdziwych trajektoriach, wszystkimi skatalogowanymi obiektami na orbicie okołoziemskiej i każdym startem orbitalnym od 1957 r.
 
@@ -66,3 +79,13 @@ Zob. [THIRD-PARTY.md](THIRD-PARTY.md): NASA/JPL Horizons i SBDB, VSOP87, ELP-200
 ---
 
 Pomysł i wykonanie: Adam Rędzikowski · [redzikowski.com](https://redzikowski.com) · [Postaw kawę](https://buycoffee.to/adamredzikowski)
+
+## Plakaty
+
+<!-- posters:start -->
+<p align="center">
+  <img src="docs/posters/windows.png" alt="OpenSpacecraft – Windows" width="460">
+</p>
+
+<p align="center"><a href="https://redzikowski.com/portfolio/openspacecraft">redzikowski.com/portfolio/openspacecraft</a></p>
+<!-- posters:end -->
