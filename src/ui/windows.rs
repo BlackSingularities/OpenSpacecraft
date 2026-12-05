@@ -127,6 +127,9 @@ fn settings(app: &mut App, ctx: &egui::Context) {
         if ui.add(theme::primary(&theme::ic(theme::icon::COFFEE, "Postaw kawę"))).clicked() {
             let _ = open::that("https://buycoffee.to/adamredzikowski");
         }
+        if ui.add(egui::Button::new("PayPal").min_size(egui::vec2(0.0, 34.0))).clicked() {
+            let _ = open::that("https://paypal.me/AdamRedzikowski");
+        }
         ui.add_space(6.0);
         ui.label(theme::kicker("Źródła danych"));
         super::archive::sources_and_licenses(ui);

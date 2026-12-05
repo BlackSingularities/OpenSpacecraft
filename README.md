@@ -13,6 +13,7 @@
 <p align="center">
   <a href="https://redzikowski.com/portfolio/openspacecraft"><img alt="download" src="https://img.shields.io/github/v/release/BlackSingularities/OpenSpacecraft?label=download&color=fe7d37&filter=v*"></a>
   <a href="https://buycoffee.to/adamredzikowski"><img alt="support buycoffee.to" src="https://img.shields.io/badge/support-buycoffee.to-ff5f5f"></a>
+  <a href="https://paypal.me/AdamRedzikowski"><img alt="support PayPal" src="https://img.shields.io/badge/support-PayPal-0070ba"></a>
   <img alt="Windows 10+" src="https://img.shields.io/badge/Windows-10%2B-0078D4">
 </p>
 
@@ -78,7 +79,7 @@ Zob. [THIRD-PARTY.md](THIRD-PARTY.md): NASA/JPL Horizons i SBDB, VSOP87, ELP-200
 
 ---
 
-Pomysł i wykonanie: Adam Rędzikowski · [redzikowski.com](https://redzikowski.com) · [Postaw kawę](https://buycoffee.to/adamredzikowski)
+Pomysł i wykonanie: Adam Rędzikowski · [redzikowski.com](https://redzikowski.com) · [Postaw kawę](https://buycoffee.to/adamredzikowski) · [PayPal](https://paypal.me/AdamRedzikowski)
 
 ## Plakaty
 
