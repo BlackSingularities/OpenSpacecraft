@@ -41,9 +41,10 @@ Jeden plik `OpenSpacecraft.exe` z wbudowanymi danymi (efemerydy, trajektorie, te
 - Kamera wokół dowolnego celu z płynnymi przelotami, od kilkudziesięciu metrów do skali całego Układu; odwrócona głębia i współrzędne względem kamery (f64 → f32) – bez drgań przy dowolnej skali.
 
 ### Misje
-- 85 misji od Sputnika do Artemis II: załogowe, stacje, księżycowe, planetarne, komety i planetoidy, słoneczne, obserwatoria – z opisem, osiągnięciami i przebiegiem (wydarzenia z datą co do minuty) po polsku i angielsku.
+- 1398 misji od Sputnika do dziś, każda z trasą w 3D: wszystkie loty załogowe z bazy Launch Library 2, zaopatrzenie stacji, stacje, księżycowe, planetarne, komety i planetoidy, słoneczne, obserwatoria – z opisem, osiągnięciami i przebiegiem (wydarzenia z datą co do minuty) po polsku i angielsku.
 - **Rzeczywiste trajektorie z JPL Horizons** dla 49 sond (Voyagery, Pioneery, Galileo, Cassini, New Horizons, Juno, Rosetta, MESSENGER, Dawn, Parker, JWST, Artemis I i II, łaziki marsjańskie…), interpolowane wielomianem Hermite'a; fazy orbitalne krótsze od odstępu próbek odtwarzane propagacją Keplera.
 - **Model fizyczny** dla pozostałych (Wostok, Apollo, Łuna, Chang'e…): wznoszenie z kosmodromu, orbita parkingowa, łuki Keplera z zagadnienia Lamberta między rzeczywistymi położeniami ciał, hiperbole przelotów i przechwycenia, orbita wokół celu, lądowanie, start z Księżyca, powrót.
+- Karta misji: zdjęcie i naszywka (450 naszywek z Wikimedia Commons, z autorem i licencją), zegar `T+`, profil wysokości całego lotu policzony z trajektorii, przebieg, skład zestawu.
 - Odczyty na żywo: czas misji, odległość od Ziemi i Słońca, wysokość i prędkość względem najbliższego ciała, opóźnienie sygnału; bieżąca orbita wokół ciała, wydarzenia na trasie i na osi czasu.
 
 ### Satelity i starty

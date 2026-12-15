@@ -499,3 +499,189 @@ Londyn	London
 Nowy Jork	New York
 Tokio	Tokyo
 historia startów, opisy i zdjęcia startów; nadchodzące starty pobierane na bieżąco	launch history, descriptions and photos; upcoming launches downloaded live
+Satelitarne	Earth satellites
+Lot załogowy	Crewed flight
+Stacja kosmiczna	Space station
+Misja księżycowa	Lunar mission
+Misja planetarna	Planetary mission
+Misja do komety lub planetoidy	Comet or asteroid mission
+Misja słoneczna	Solar mission
+Obserwatorium kosmiczne	Space observatory
+Misja satelitarna	Satellite mission
+Satelita	Satellite
+Człon rakiety	Rocket stage
+Odłamek	Debris
+Nierozpoznany obiekt	Unidentified object
+…i {} kolejnych – pokaż wszystkie w dziale Satelity	…and {} more – show all under Satellites
+Karta z archiwum: dane i opis. Ten statek nie ma trasy 3D.	Archive entry: data and description. This spacecraft has no 3D route.
+Obiekty krążące wokół Ziemi: satelity, człony rakiet i odłamki. Stan na {}.	Objects circling the Earth: satellites, rocket stages and debris. As of {}.
+Najbliższe zapowiedziane starty rakiet i każdy start orbitalny od 1957 r.	The next announced rocket launches and every orbital launch since 1957.
+Ciała niebieskie	Celestial bodies
+Słońce, planety, księżyce, planetoidy i komety. Kliknij, by tam polecieć.	The Sun, planets, moons, asteroids and comets. Click one to fly there.
+Loty kosmiczne od Sputnika do dziś. Lista nie zależy od wybranej daty.	Space flights from Sputnik to today. The list does not depend on the chosen date.
+Pokaż je na mapie	Show them on the map
+{} obiektów na orbicie	{} objects in orbit
+Rodzaj obiektu	Object type
+Wykresy: orbita rok po roku	Charts: orbit year by year
+Skąd są te dane	Where this data comes from
+Kliknij start, by zobaczyć kosmodrom	Click a launch to see its spaceport
+Nadchodzące	Upcoming
+Historia	History
+Starty pochodzą z katalogu SATCAT (CelesTrak): obiekty o wspólnym numerze COSPAR to jeden start. Godziny, rakiety i opisy – z Launch Library 2 (The Space Devs), wbudowane w program. Kliknięcie odtwarza start, ikona po prawej otwiera jego kartę.	Launches come from the SATCAT catalogue (CelesTrak): objects sharing a COSPAR number are one launch. Times, rockets and descriptions come from Launch Library 2 (The Space Devs), built into the program. Clicking replays the launch; the icon on the right opens its card.
+Od daty zależy wszystko w widoku: położenia planet, satelity na orbicie i starty. Lista misji od niej nie zależy.	The date drives everything in the view: planet positions, satellites in orbit and launches. The mission list does not depend on it.
+trwa w wybranej chwili	under way at the chosen moment
+W wybranej chwili ta misja jeszcze nie wystartowała.	At the chosen moment this mission has not launched yet.
+W wybranej chwili ta misja jest już zakończona.	At the chosen moment this mission is already over.
+Kamera leci na miejsce startu, potem krótkie odliczanie. Czas przyspiesza stopniowo.	The camera flies to the launch site, then a short countdown follows. Time speeds up gradually.
+Pokaż statek	Show spacecraft
+Koniec misji	End of mission
+Przejdź do ostatniej godziny misji	Go to the last hour of the mission
+Start z bliska	Launch close-up
+Rakieta z bliska: człony i osłony odpadają w chwilach z przebiegu misji	The rocket up close: stages and fairings separate at the moments listed in the mission timeline
+Prowadź kamerę	Guide the camera
+Przegląd	Overview
+Przebieg	Timeline
+Budowa	Parts
+Kliknij etap, by przejść do tej chwili	Click a stage to go to that moment
+Odcinek od startu do końca misji. Kliknij, by ją pokazać. Niebieska linia to wybrana data.	Each bar runs from launch to the end of the mission. Click to show it. The blue line is the chosen date.
+Z trasą 3D ({})	With 3D route ({})
+Archiwum ({})	Archive ({})
+Te loty odtworzysz na mapie od startu do końca.	You can replay these flights on the map from launch to end.
+Karty statków z danymi i opisem, bez trasy 3D.	Spacecraft cards with data and descriptions, without a 3D route.
+Filtry ({})	Filters ({})
+Filtry	Filters
+Zestawienia	Reports
+Oś czasu, statystyki i porównanie misji z tej listy	Timeline, statistics and comparison of the missions on this list
+wg nazwy	by name
+Zestawienia misji	Mission reports
+Liczba misji: {}. Wybierasz je filtrami w dziale Misje.	Missions: {}. Choose them with the filters under Missions.
+Cel lotu	Destination
+Pokaż misję. Odtworzysz ją przyciskiem w szczegółach po prawej.	Show the mission. Replay it with the button in the details on the right.
+czas rzeczywisty	real time
+1 s = {} min	1 s = {} min
+1 s = 1 rok	1 s = 1 year
+1 s = {} lat	1 s = {} years
+Widok	View
+Co widać na mapie i co oznaczają barwy	What the map shows and what the colours mean
+Co widać na mapie	What the map shows
+Kropka pokazuje barwę, w jakiej rzecz jest rysowana.	The dot shows the colour each thing is drawn in.
+Rzeczy	Things
+Misje w locie	Missions in flight
+Wszystkie misje, które trwają w wybranej chwili	All missions under way at the chosen moment
+Satelity i odłamki	Satellites and debris
+Obiekty na orbicie Ziemi (S)	Objects in Earth orbit (S)
+Cele misji kosmicznych	Targets of space missions
+9 tys. gwiazd widocznych gołym okiem	9,000 stars visible to the naked eye
+Linie i napisy	Lines and labels
+Jasna – przebyta, przygaszona – przed statkiem	Bright – travelled, dim – still ahead
+Orbity planet i księżyców	Orbits of planets and moons
+Skrót: O	Shortcut: O
+Nazwy	Names
+Skrót: L	Shortcut: L
+Kosmodromy – widoczne przy startach	Spaceports – shown with launches
+Ile czasu mija na ekranie w ciągu jednej sekundy	How much time passes on screen in one second
+Wróć do bieżącej chwili, czas rzeczywisty (N)	Back to the present moment, real time (N)
+Przebieg misji: {}	Mission timeline: {}
+Cała era kosmiczna (kropki – starty misji)	The whole space age (dots – mission launches)
+działy: misje, satelity, starty, ciała niebieskie	sections: missions, satellites, launches, celestial bodies
+To trójwymiarowy atlas lotów kosmicznych. Na środku jest mapa: Ziemia, planety i wszystko, co leci między nimi. Wokół niej każde miejsce ma jedno zadanie.	This is a three-dimensional atlas of space flight. The map is in the middle: the Earth, the planets and everything flying between them. Each place around it has one job.
+U góry po lewej: co oglądasz	Top left: what you are looking at
+Misje to loty, które odtworzysz w 3D. Satelity to obiekty krążące wokół Ziemi. Starty to rakiety – te dawne i te zapowiedziane. Ciała niebieskie to miejsca, do których polecisz kamerą. Każdy dział ma swoją barwę, tę samą na mapie.	Missions are flights you can replay in 3D. Satellites are objects circling the Earth. Launches are rockets, past and announced. Celestial bodies are places you can fly the camera to. Each section has its own colour, the same one on the map.
+Po prawej: czym to jest	On the right: what it is
+Kliknij cokolwiek na mapie albo na liście. Po prawej zobaczysz, czym jest ta rzecz, i jej dane. Misję odtworzysz przyciskiem „Odtwórz od startu”: kamera doleci na miejsce, potem krótkie odliczanie i start.	Click anything on the map or in a list. On the right you will see what it is and its data. Replay a mission with “Replay from launch”: the camera flies there, then a short countdown and lift-off.
+Na dole: kiedy	At the bottom: when
+Tutaj puszczasz, zatrzymujesz i przyspieszasz czas. Wybrana data jest na środku u góry – kliknij ją, by przenieść się do innego dnia. Co ma być widać na mapie, ustawisz w menu „Widok”.	Here you run, pause and speed up time. The chosen date is in the middle at the top – click it to jump to another day. Choose what the map shows in the “View” menu.
+Kamera leci na miejsce startu…	The camera is flying to the launch site…
+Start za {} s	Launch in {} s
+Zacznij teraz	Start now
+Nie odtwarzaj	Don't replay
+Misja	Mission
+Ciało niebieskie	Celestial body
+Statek z archiwum	Archive spacecraft
+Loty, które odtworzysz w 3D od startu do końca (1)	Flights you can replay in 3D from launch to end (1)
+Wszystko, co krąży wokół Ziemi w wybranej chwili (2)	Everything circling the Earth at the chosen moment (2)
+Nadchodzące i dawne starty rakiet (3)	Upcoming and past rocket launches (3)
+Planety, księżyce, planetoidy i komety (4)	Planets, moons, asteroids and comets (4)
+Człon rakiety na orbicie	Rocket stage in orbit
+Odłamek na orbicie	Debris in orbit
+Nierozpoznany obiekt na orbicie	Unidentified object in orbit
+Planeta	Planet
+Planeta karłowata	Dwarf planet
+Księżyc planety	Moon
+Planetoida lub kometa	Asteroid or comet
+Punkt libracyjny	Lagrange point
+Zamknij panel	Close panel
+Zaopatrzenie stacji	Station resupply
+Statek zaopatrzeniowy	Cargo spacecraft
+orbity robocze misji, chwile rozdzielenia, wymiary rakiet	mission orbits, separation times, rocket dimensions
+historia startów, załogi, dokowania i lądowania, opisy i zdjęcia startów; nadchodzące starty pobierane na bieżąco	launch history, crews, dockings and landings, launch descriptions and photos; upcoming launches fetched live
+zdjęcia statków i naszywki misji (autor i licencja przy każdym)	spacecraft photos and mission patches (author and licence shown with each)
+krótkie opisy części misji (z odnośnikiem do artykułu)	short descriptions of some missions (with a link to the article)
+Zdjęcie	Photo
+Naszywka:	Patch:
+Wszystko z tego startu: {}	Everything from this launch: {}
+Najważniejsze dane	Key facts
+Z archiwum	From the archive
+Start rakiety: {}	Rocket launch: {}
+Odtwórz lot	Replay flight
+Statek	Spacecraft
+Finał	Finale
+Reżyser	Director
+Śledź obiekt	Track object
+Kamera podąża za obiektem (F)	The camera follows the object (F)
+Zegar przeskoczy do chwili, gdy obiekt wszedł na orbitę	Jumps the clock to when the object reached orbit
+Kamera podlatuje do ciała	The camera flies to the body
+Misja z trasą od startu do końca	The mission with its path from launch to end
+Obiekt z katalogu satelitów na jego orbicie	The catalogued object on its orbit
+Zegar przeskoczy do tej daty	Jumps the clock to this date
+{} na orbicie	{} in orbit
+krąży wokół Słońca	orbits the Sun
+środek Układu Słonecznego	centre of the Solar System
+Start nieudany	Launch failure
+O misji	About
+Start za {}	Launch in {}
+Misja trwała {}	The mission lasted {}
+wysokość, {}	altitude, {}
+prędkość, {}	speed, {}
+od Słońca	from the Sun
+prędkość względem Słońca	speed relative to the Sun
+od Ziemi	from Earth
+sygnał z Ziemi leci	signal from Earth takes
+od Księżyca	from the Moon
+jedno okrążenie	one orbit takes
+okrążeń od startu	orbits since launch
+Skąd znamy położenie	How we know the position
+Katalogi podają tylko datę startu tej misji.	Catalogues give only this mission's launch date.
+chwila zero	liftoff
+{} po starcie	{} after launch
+Przejdź do tej chwili	Go to this moment
+Masa startowa	Liftoff mass
+Udźwig na niską orbitę	Payload to low orbit
+Udane starty	Successful launches
+Obiekt na orbicie	Object in orbit
+Połączone: {} z {}	Attached: {} of {}
+wysokość	altitude
+prędkość	speed
+nad punktem	above
+Dane z katalogu	Catalogue data
+Perygeum	Perigee
+Apogeum	Apogee
+światło leci z Ziemi	light takes from Earth
+prędkość na orbicie	orbital speed
+Jakie jest	What it is like
+Średnica	Diameter
+W porównaniu z Ziemią	Compared with Earth
+{:.2} średnicy Ziemi	{:.2} Earth diameters
+Grawitacja na powierzchni	Surface gravity
+Obrót wokół osi	Rotation
+Misje wokół Ziemi	Missions around Earth
+Misje w to miejsce: {}	Missions here: {}
+Naszywka misji	Mission patch
+trwa do dziś	still flying
+Program kosmiczny ZSRR	Soviet space program
+Akademia Nauk ZSRR	Soviet Academy of Sciences
+Roskosmos	Roscosmos
+Interkosmos	Intercosmos
+NPO Ławoczkin	NPO Lavochkin
+OKB Ławoczkina	OKB Lavochkin
+Ławoczkin	Lavochkin

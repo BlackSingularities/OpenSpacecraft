@@ -15,11 +15,15 @@ pub struct Camera {
     blend_from: Option<DVec3>,
     blend_t: f64,
     blend_dist: Option<(f64, f64)>,
+    /// Obrót w trakcie przejścia: (yaw, pitch) na początku i na końcu.
+    blend_dir: Option<((f64, f64), (f64, f64))>,
+    /// Długość przejścia [s] – tym dłuższa, im większa zmiana skali.
+    blend_len: f64,
 }
 
 impl Default for Camera {
     fn default() -> Self {
-        Self { yaw: -1.2, pitch: 0.45, dist: 3.0e7, fov_y: 50f64.to_radians(), blend_from: None, blend_t: 1.0, blend_dist: None }
+        Self { yaw: -1.2, pitch: 0.45, dist: 3.0e7, fov_y: 50f64.to_radians(), blend_from: None, blend_t: 1.0, blend_dist: None, blend_dir: None, blend_len: 2.0 }
     }
 }
 
@@ -77,9 +81,27 @@ impl Camera {
 
     /// Przejście do nowego celu: kamera płynnie przesuwa się z poprzedniego położenia.
     pub fn retarget(&mut self, old_target: DVec3, new_target: DVec3, new_dist: Option<f64>) {
-        self.blend_from = Some(old_target - new_target);
+        // przerwane przejście: zaczynamy z miejsca, w którym kamera jest teraz, bez przeskoku
+        let offset = self.blend_from.map(|f| f * (1.0 - ease(self.blend_t))).unwrap_or(DVec3::ZERO);
+        let from = old_target + offset - new_target;
+        let scale = new_dist.unwrap_or(self.dist);
+        let zoom = (scale / self.dist.max(1.0)).log10().abs();
+        let jump = (from.length() / self.dist.max(scale).max(1.0)).max(1.0).log10();
+        self.blend_len = (1.8 + 0.5 * zoom + 0.5 * jump).min(5.0);
+        self.blend_from = Some(from);
         self.blend_t = 0.0;
         self.blend_dist = new_dist.map(|d| (self.dist, d));
+        self.blend_dir = None;
+    }
+
+    /// Obrót do podanego kierunku razem z trwającym przejściem (krótszą drogą).
+    pub fn turn_to(&mut self, yaw: f64, pitch: f64) {
+        let pi = std::f64::consts::PI;
+        let d = (yaw - self.yaw + pi).rem_euclid(2.0 * pi) - pi;
+        self.blend_dir = Some(((self.yaw, self.pitch), (self.yaw + d, pitch.clamp(-1.55, 1.55))));
+        if self.blend_t >= 1.0 {
+            self.blend_t = 0.0;
+        }
     }
 
     pub fn animating(&self) -> bool {
@@ -88,12 +110,18 @@ impl Camera {
 
     pub fn tick(&mut self, dt: f64) {
         if self.blend_t < 1.0 {
-            self.blend_t = (self.blend_t + dt / 1.3).min(1.0);
+            self.blend_t = (self.blend_t + dt / self.blend_len).min(1.0);
             if let Some((a, b)) = self.blend_dist {
                 let s = ease(self.blend_t);
                 self.dist = (a.ln() + (b.ln() - a.ln()) * s).exp();
             }
+            if let Some((a, b)) = self.blend_dir {
+                let s = ease(self.blend_t);
+                self.yaw = a.0 + (b.0 - a.0) * s;
+                self.pitch = a.1 + (b.1 - a.1) * s;
+            }
             if self.blend_t >= 1.0 {
+                self.blend_dir = None;
                 self.blend_from = None;
                 self.blend_dist = None;
             }
@@ -106,6 +134,7 @@ impl Camera {
     }
 
     pub fn rotate(&mut self, dyaw: f64, dpitch: f64) {
+        self.blend_dir = None;
         self.yaw = (self.yaw + dyaw).rem_euclid(std::f64::consts::TAU);
         self.pitch = (self.pitch + dpitch).clamp(-1.55, 1.55);
     }
@@ -126,5 +155,6 @@ impl Camera {
 
 fn ease(t: f64) -> f64 {
     let t = t.clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
+    // łagodniejszy rozruch i hamowanie niż zwykły smoothstep
+    t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
 }

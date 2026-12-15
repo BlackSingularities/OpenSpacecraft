@@ -1,8 +1,9 @@
 //! Paleta wyszukiwania (Ctrl+K, `/`): misje, ciała, rakiety i satelity w jednym miejscu.
 
-use eframe::egui::{self, RichText};
+use eframe::egui::{self, Color32, RichText};
 
 use super::theme;
+use super::things::Thing;
 use crate::app::App;
 use crate::astro::bodies;
 use crate::i18n::tr;
@@ -90,6 +91,19 @@ fn search(app: &App, q: &str) -> Vec<(i32, Hit)> {
     out
 }
 
+/// Wynik: ikona i barwa rodzaju, nazwa, a po prawej – czym to jest.
+fn hit_row(ui: &mut egui::Ui, thing: Thing, name: &str, sub: &str, on: bool) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 38.0), egui::Sense::click());
+    let p = ui.painter();
+    p.rect_filled(rect, 10.0, if on { theme::BRASS_DIM } else if resp.hovered() { Color32::from_white_alpha(16) } else { Color32::TRANSPARENT });
+    p.text(rect.left_center() + egui::vec2(20.0, 0.0), egui::Align2::CENTER_CENTER, thing.icon(), egui::FontId::proportional(18.0), thing.color());
+    let kind = p.text(rect.right_center() - egui::vec2(12.0, 0.0), egui::Align2::RIGHT_CENTER, thing.name(), egui::FontId::proportional(12.0), theme::paper_2());
+    let pc = ui.painter_at(rect.with_max_x(kind.left() - 10.0));
+    let r = pc.text(rect.left_center() + egui::vec2(42.0, 0.0), egui::Align2::LEFT_CENTER, name, egui::FontId::proportional(14.5), theme::PAPER);
+    pc.text(egui::pos2(r.right() + 10.0, rect.center().y), egui::Align2::LEFT_CENTER, sub, egui::FontId::proportional(12.0), theme::paper_3());
+    resp
+}
+
 pub fn show(app: &mut App, ctx: &egui::Context) {
     let Some(mut pal) = app.palette.take() else { return };
     let hits = search(app, &pal.query);
@@ -124,19 +138,19 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             egui::ScrollArea::vertical().max_height(420.0).show(ui, |ui| {
                 let db = missions::db();
                 for (k, (_, h)) in hits.iter().enumerate() {
-                    let (glyph, text) = match h {
+                    let (thing, name, sub) = match h {
                         Hit::Mission(i) => {
                             let m = &db.missions[*i];
-                            (m.kind.icon(), format!("{}  ·  {}  ·  {}", m.name, &m.launch[..4], m.agency))
+                            (Thing::Mission, m.name.clone(), format!("{}, {}", &m.launch[..4], tr(&m.agency)))
                         }
-                        Hit::Body(i) => (theme::icon::PLANET, bodies::get(*i).name().to_string()),
-                        Hit::Sat(n, name) => (theme::icon::BROADCAST, format!("{name}  ·  NORAD {n}")),
+                        Hit::Body(i) => (Thing::Body, bodies::get(*i).name().to_string(), String::new()),
+                        Hit::Sat(n, name) => (Thing::Satellite, name.clone(), format!("NORAD {n}")),
                         Hit::Craft(i) => {
                             let c = &crate::catalog::get().crafts[*i];
-                            (theme::icon::ARCHIVE, format!("{}  ·  {}  ·  {}", c.name, c.id, tr("archiwum")))
+                            (Thing::Archive, c.name.clone(), c.id.clone())
                         }
                     };
-                    let resp = theme::row_button(ui, glyph, &text, k == pal.cursor);
+                    let resp = hit_row(ui, thing, &name, &sub, k == pal.cursor);
                     if k == pal.cursor && (down || up) {
                         resp.scroll_to_me(None);
                     }
@@ -157,9 +171,10 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Hit::Body(i) => app.select_body(*i),
                 Hit::Craft(i) => {
                     app.open_craft(*i);
-                    app.prefs.archive = true;
+                    app.prefs.scope = 1;
                     app.search.clear();
-                    app.missions_open = true;
+                    app.prefs.tab = crate::app::Tab::Missions;
+                    app.prefs.catalog_open = true;
                     app.scroll_to_selected = true;
                 }
                 Hit::Sat(n, _) => {

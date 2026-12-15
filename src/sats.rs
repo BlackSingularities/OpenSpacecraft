@@ -46,12 +46,22 @@ impl ObjType {
         })
     }
 
+    /// Nazwa pojedynczego obiektu.
+    pub fn single(self) -> &'static str {
+        crate::i18n::tr(match self {
+            ObjType::Payload => "Satelita",
+            ObjType::RocketBody => "Człon rakiety",
+            ObjType::Debris => "Odłamek",
+            ObjType::Unknown => "Nierozpoznany obiekt",
+        })
+    }
+
     pub fn color(self, active: bool) -> [f32; 3] {
         match self {
             ObjType::Payload if active => [0.45, 0.95, 0.75],
             ObjType::Payload => [0.55, 0.75, 1.0],
-            ObjType::RocketBody => [1.0, 0.72, 0.35],
-            ObjType::Debris => [0.85, 0.42, 0.42],
+            ObjType::RocketBody => [0.80, 0.74, 0.62],
+            ObjType::Debris => [0.60, 0.48, 0.50],
             ObjType::Unknown => [0.7, 0.7, 0.7],
         }
     }

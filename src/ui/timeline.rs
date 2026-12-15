@@ -1,7 +1,9 @@
-//! Dolny pasek: zegar symulacji, tempo, data i oś czasu (cała era kosmiczna albo przebieg misji).
+//! Dolny pasek – czas: odtwarzanie, tempo i oś (cała era kosmiczna albo przebieg misji).
+//! Sama data jest w jednym miejscu: na środku górnego paska.
 
 use eframe::egui::{self, Color32, RichText, Stroke};
 
+use super::things::Thing;
 use super::{fmt_rate, glyph_button, theme, TIMELINE_H};
 use crate::app::{App, Selection, JD_MAX, JD_MIN};
 use crate::astro::time;
@@ -18,8 +20,8 @@ pub fn timeline(app: &mut App, ctx: &egui::Context) {
         p.line_segment([bar.left_top(), bar.right_top()], Stroke::new(1.0_f32, theme::glass_edge()));
         ui.allocate_rect(bar, egui::Sense::hover());
         let inner = bar.shrink2(egui::vec2(14.0, 8.0));
-        // lewa część: przyciski i data
-        let left = egui::Rect::from_min_size(inner.min, egui::vec2(560.0f32.min(inner.width() * 0.55), inner.height()));
+        // lewa część: odtwarzanie i tempo
+        let left = egui::Rect::from_min_size(inner.min, egui::vec2(430.0f32.min(inner.width() * 0.5), inner.height()));
         ui.scope_builder(egui::UiBuilder::new().max_rect(left).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             if glyph_button(ui, theme::icon::REWIND, app.clock.rate < 0.0, "Wstecz (R)").clicked() {
@@ -36,35 +38,13 @@ pub fn timeline(app: &mut App, ctx: &egui::Context) {
             if glyph_button(ui, theme::icon::CARET_DOUBLE_LEFT, false, "Wolniej (,)").clicked() {
                 app.step_rate(-1);
             }
-            ui.add_sized([96.0, 30.0], egui::Label::new(RichText::new(fmt_rate(app.clock.rate)).monospace().color(theme::BRASS)));
+            let rate = if app.clock.playing { fmt_rate(app.clock.rate) } else { tr("zatrzymany").to_string() };
+            ui.add_sized([128.0, 30.0], egui::Label::new(RichText::new(rate).color(if app.clock.playing { theme::BRASS } else { theme::paper_3() }))).on_hover_text(tr("Ile czasu mija na ekranie w ciągu jednej sekundy"));
             if glyph_button(ui, theme::icon::CARET_DOUBLE_RIGHT, false, "Szybciej (.)").clicked() {
                 app.step_rate(1);
             }
             ui.add_space(8.0);
-            // data: kliknięcie – edycja
-            match &mut app.date_edit {
-                Some(text) => {
-                    let r = ui.add(egui::TextEdit::singleline(text).desired_width(170.0).font(egui::TextStyle::Monospace));
-                    r.request_focus();
-                    if r.lost_focus() {
-                        if ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                            match time::parse(text) {
-                                Some(jd) => app.clock.jd = jd.clamp(JD_MIN, JD_MAX),
-                                None => app.toast = Some((tr("Nie rozpoznano daty – użyj formatu RRRR-MM-DD GG:MM").to_string(), std::time::Instant::now())),
-                            }
-                        }
-                        app.date_edit = None;
-                    }
-                }
-                None => {
-                    let r = ui.add(egui::Button::new(RichText::new(time::fmt_datetime_s(app.clock.jd)).monospace().size(15.0)).frame(false)).on_hover_text(tr("Kliknij, aby wpisać datę (UTC)"));
-                    if r.clicked() {
-                        app.date_edit = Some(time::fmt_datetime_s(app.clock.jd));
-                    }
-                    ui.label(RichText::new("UTC").small().color(theme::paper_3()));
-                }
-            }
-            if glyph_button(ui, theme::icon::CLOCK_COUNTER_CLOCKWISE, false, "Teraz, czas rzeczywisty (N)").clicked() {
+            if ui.button(theme::ic(theme::icon::CLOCK_COUNTER_CLOCKWISE, "Teraz")).on_hover_text(tr("Wróć do bieżącej chwili, czas rzeczywisty (N)")).clicked() {
                 app.clock.jd = time::now();
                 app.clock.rate = 1.0;
                 app.clock.playing = true;
@@ -98,7 +78,7 @@ fn track_ui(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect) {
     let resp = ui.interact(rect, egui::Id::new("os-czasu-suwak"), egui::Sense::click_and_drag());
     let p = ui.painter_at(rect.expand(2.0));
     let x_of = |jd: f64| rect.left() + ((jd - a) / (b - a)).clamp(0.0, 1.0) as f32 * rect.width();
-    let mid = rect.center().y + 4.0;
+    let mid = rect.center().y + 8.0;
     p.rect_filled(egui::Rect::from_min_max(egui::pos2(rect.left(), mid - 2.0), egui::pos2(rect.right(), mid + 2.0)), 2.0, Color32::from_white_alpha(28));
     // podziałka
     let span_y = (b - a) / 365.25;
@@ -131,28 +111,29 @@ fn track_ui(app: &mut App, ui: &mut egui::Ui, rect: egui::Rect) {
             t += step;
         }
     }
+    // co pokazuje oś
+    let title = match mission {
+        Some(i) => tf!("Przebieg misji: {}", db.missions[i].name),
+        None => tr("Cała era kosmiczna (kropki – starty misji)").to_string(),
+    };
+    p.text(egui::pos2(rect.left(), rect.top() - 4.0), egui::Align2::LEFT_TOP, title, egui::FontId::proportional(11.5), theme::paper_2());
     // starty misji (cała era) albo wydarzenia (misja)
     match mission {
         None => {
             for m in &db.missions {
-                if !app.kind_visible(m.kind) {
-                    continue;
-                }
                 let x = x_of(m.launch_jd);
-                let c = m.kind.color();
-                p.circle_filled(egui::pos2(x, mid - 10.0), 2.2, Color32::from_rgb((c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8));
+                p.circle_filled(egui::pos2(x, mid - 8.0), 2.2, Thing::Mission.color());
             }
         }
         Some(i) => {
             let m = &db.missions[i];
-            let c = m.kind.color();
-            let col = Color32::from_rgb((c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8);
+            let col = Thing::Mission.color();
             let x0 = x_of(m.launch_jd);
             let x1 = x_of(m.end_jd.unwrap_or(b));
             p.rect_filled(egui::Rect::from_min_max(egui::pos2(x0, mid - 2.0), egui::pos2(x1, mid + 2.0)), 2.0, col.gamma_multiply(0.6));
             for e in &m.events {
                 let x = x_of(e.jd);
-                let s = egui::pos2(x, mid - 11.0);
+                let s = egui::pos2(x, mid - 9.0);
                 let d = 4.5;
                 p.add(egui::Shape::convex_polygon(vec![s + egui::vec2(0.0, -d), s + egui::vec2(d, 0.0), s + egui::vec2(0.0, d), s + egui::vec2(-d, 0.0)], if e.jd <= app.clock.jd { col } else { col.gamma_multiply(0.5) }, Stroke::NONE));
             }

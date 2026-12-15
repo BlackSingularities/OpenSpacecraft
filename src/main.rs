@@ -13,6 +13,7 @@ mod models;
 mod rocket;
 mod upcoming;
 mod passes;
+mod playback;
 mod net;
 mod photos;
 mod render;

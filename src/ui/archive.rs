@@ -3,7 +3,8 @@
 
 use eframe::egui::{self, Color32, RichText};
 
-use super::{chip, fact, fact_mono, fmt_mass, section, theme};
+use super::card::{self, Facts};
+use super::{fmt_mass, section, theme};
 use crate::app::{App, Selection};
 use crate::astro::time;
 use crate::catalog::{self, Craft, Text};
@@ -59,7 +60,7 @@ fn long_text(ui: &mut egui::Ui, t: &Text) {
 }
 
 fn sources(ui: &mut egui::Ui, links: &[(&str, String)]) {
-    section(ui, "Źródła");
+    card::heading(ui, "Źródła");
     ui.horizontal_wrapped(|ui| {
         for (label, url) in links {
             ui.hyperlink_to(format!("{} {}", theme::icon::ARROW_SQUARE_OUT, label), url);
@@ -75,11 +76,12 @@ const DATA_SOURCES: &[(&str, &str, &str, &str, &str)] = &[
     ("Orbiter (Martin Schweiger)", "https://github.com/orbitersim/orbiter", "parametry ciał, obrót, tekstury", "MIT", "https://github.com/orbitersim/orbiter/blob/main/LICENSE"),
     ("Yale Bright Star Catalogue", "http://tdc-www.harvard.edu/catalogs/bsc5.html", "gwiazdy", "dane naukowe", ""),
     ("CelesTrak", "https://celestrak.org/", "SATCAT, elementy orbit GP (SGP4)", "publiczne", "https://celestrak.org/webmaster.php"),
+    ("GCAT (Jonathan McDowell)", "https://planet4589.org/space/gcat/", "orbity robocze misji, chwile rozdzielenia, wymiary rakiet", "CC BY 4.0", "https://creativecommons.org/licenses/by/4.0/"),
     ("Wikidata", "https://www.wikidata.org/", "archiwum: nazwy, daty, operatorzy, masa, zdjęcia", "CC0 1.0", "https://creativecommons.org/publicdomain/zero/1.0/"),
     ("NASA NSSDCA Master Catalog", "https://nssdc.gsfc.nasa.gov/nmc/", "archiwum: pełne opisy statków", "domena publiczna", "https://www.nasa.gov/nasa-brand-center/images-and-media/"),
-    ("Launch Library 2 (The Space Devs)", "https://thespacedevs.com/llapi", "historia startów, opisy i zdjęcia startów; nadchodzące starty pobierane na bieżąco", "z podaniem źródła", "https://thespacedevs.com/"),
-    ("Wikimedia Commons", "https://commons.wikimedia.org/", "zdjęcia statków (autor i licencja przy każdym)", "licencje wolne (różne)", "https://commons.wikimedia.org/wiki/Commons:Licensing"),
-    ("Wikipedia", "https://www.wikipedia.org/", "odnośniki do artykułów", "CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/"),
+    ("Launch Library 2 (The Space Devs)", "https://thespacedevs.com/llapi", "historia startów, załogi, dokowania i lądowania, opisy i zdjęcia startów; nadchodzące starty pobierane na bieżąco", "z podaniem źródła", "https://thespacedevs.com/"),
+    ("Wikimedia Commons", "https://commons.wikimedia.org/", "zdjęcia statków i naszywki misji (autor i licencja przy każdym)", "licencje wolne (różne)", "https://commons.wikimedia.org/wiki/Commons:Licensing"),
+    ("Wikipedia", "https://www.wikipedia.org/", "krótkie opisy części misji (z odnośnikiem do artykułu)", "CC BY-SA 4.0", "https://creativecommons.org/licenses/by-sa/4.0/"),
     ("NASA 3D Resources", "https://github.com/nasa/NASA-3D-Resources", "modele 3D statków (pobierane przy zbliżeniu)", "zasady NASA dla mediów", "https://www.nasa.gov/nasa-brand-center/images-and-media/"),
 ];
 
@@ -105,36 +107,46 @@ fn terms(list: &[String]) -> String {
     list.iter().map(|t| cat.term(t)).collect::<Vec<_>>().join(", ")
 }
 
-/// Dodatki do karty misji opracowanej ręcznie: zdjęcie, pełny opis NSSDCA, źródła.
-pub fn mission_photo(ui: &mut egui::Ui, mission_id: &str) {
+/// Zdjęcie w całości, naszywka i odnośniki do źródeł – koniec widoku „O misji”.
+pub fn mission_sources(ui: &mut egui::Ui, mission_id: &str) {
     let cat = catalog::get();
     let m = missions::index_of(mission_id).map(|i| &missions::db().missions[i]);
-    if let Some(c) = cat.craft_of_mission(mission_id).map(|i| &cat.crafts[i]) {
-        if let Some(url) = c.photo_url() {
-            let mut credit = c.photo_credit();
-            if let Some(m) = m {
-                credit.caption = m.photo_caption();
-                if let Some(a) = &m.photo_author {
-                    credit.author = Some(a.clone());
-                }
+    let Some(c) = cat.craft_of_mission(mission_id).map(|i| &cat.crafts[i]) else { return };
+    if let Some(url) = c.photo_url().filter(|u| !crate::photos::failed(u)) {
+        let mut credit = c.photo_credit();
+        if let Some(m) = m {
+            credit.caption = m.photo_caption();
+            if let Some(a) = &m.photo_author {
+                credit.author = Some(a.clone());
             }
-            crate::photos::show(ui, &url, Some(&credit));
         }
+        card::heading(ui, "Zdjęcie");
+        crate::photos::show(ui, &url, Some(&credit));
+    }
+    patch_credit(ui, c);
+    sources(ui, &c.sources());
+}
+
+fn patch_credit(ui: &mut egui::Ui, c: &Craft) {
+    if let Some(p) = catalog::get().patch(c) {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            ui.label(RichText::new(tr("Naszywka:")).small().color(theme::paper_3()));
+            ui.hyperlink_to(RichText::new(p.line()).small(), p.page());
+        });
     }
 }
 
+/// Obiekty ze startu i pełny opis z NSSDCA – koniec widoku „Statek”.
 pub fn mission_extra(app: &mut App, ui: &mut egui::Ui, mission_id: &str) {
     let cat = catalog::get();
     let Some(i) = cat.craft_of_mission(mission_id) else { return };
     let c = &cat.crafts[i];
+    launch_objects(app, ui, &c.id);
     if let Some(d) = cat.craft_desc(c) {
-        ui.add_space(6.0);
-        egui::CollapsingHeader::new(RichText::new(tr("Pełny opis (NASA NSSDCA)")).strong()).id_salt("nssdca").show(ui, |ui| long_text(ui, &d));
+        card::heading(ui, "Pełny opis (NASA NSSDCA)");
+        long_text(ui, &d);
     }
-    let cospar = c.id.clone();
-    launch_objects(app, ui, &cospar);
-    fact_mono(ui, "COSPAR", &c.id);
-    sources(ui, &c.sources());
 }
 
 /// Wszystkie obiekty z jednego startu wg SATCAT (CelesTrak): ładunki, człony rakiety, odłamki –
@@ -145,7 +157,7 @@ pub fn launch_objects(app: &mut App, ui: &mut egui::Ui, desig: &str) {
     let mut objs: Vec<&crate::sats::SatObj> = cat.objs.iter().filter(|o| o.intl.starts_with(desig)).collect();
     if objs.is_empty() {
         if app.sats.busy() {
-            section(ui, "Obiekty z tego startu");
+            card::heading(ui, "Obiekty z tego startu");
             ui.label(RichText::new(tr("Pobieranie katalogu CelesTrak…")).small().color(theme::paper_3()));
         }
         return;
@@ -155,7 +167,7 @@ pub fn launch_objects(app: &mut App, ui: &mut egui::Ui, desig: &str) {
     let now = time::now();
     let count = |k: crate::sats::ObjType| objs.iter().filter(|o| o.kind == k).count();
     let in_orbit_now = objs.iter().filter(|o| o.decay_jd.is_none()).count();
-    section(ui, &tf!("Części startu i pozostałości ({})", objs.len()));
+    card::heading(ui, &tf!("Wszystko z tego startu: {}", objs.len()));
     ui.add(egui::Label::new(
         RichText::new(tf!(
             "{} ładunków · {} członów rakiety · {} odłamków · {} wciąż na orbicie",
@@ -196,7 +208,7 @@ pub fn launch_objects(app: &mut App, ui: &mut egui::Ui, desig: &str) {
         }
     }
     if objs.len() > shown {
-        if ui.link(tf!("…i {} kolejnych – pokaż wszystkie w zakładce Satelity", objs.len() - shown)).clicked() {
+        if ui.link(tf!("…i {} kolejnych – pokaż wszystkie w dziale Satelity", objs.len() - shown)).clicked() {
             app.sat_search = desig.to_string();
             app.prefs.tab = crate::app::Tab::Satellites;
             app.prefs.catalog_open = true;
@@ -227,9 +239,6 @@ pub fn sat_extra(app: &mut App, ui: &mut egui::Ui, norad: u32) {
     }
     let Some(i) = cat.craft_by_norad(norad) else { return };
     let c = &cat.crafts[i];
-    if let Some(url) = c.photo_url() {
-        crate::photos::show(ui, &url, Some(&c.photo_credit()));
-    }
     if let Some(s) = cat.craft_short(c) {
         theme::para(ui, s.text);
     }
@@ -254,32 +263,8 @@ pub fn sat_archive(app: &mut App, ui: &mut egui::Ui, norad: u32) {
 pub fn craft(app: &mut App, ui: &mut egui::Ui, i: usize) {
     let cat = catalog::get();
     let Some(c) = cat.crafts.get(i) else { return };
-    ui.label(RichText::new(cat.craft_name(c)).size(22.0).strong());
-    if cat.craft_name(c) != c.name {
-        ui.label(RichText::new(&c.name).color(theme::paper_3()));
-    }
-    ui.horizontal_wrapped(|ui| {
-        for t in c.types.iter().take(2) {
-            chip(ui, cat.term(t), Color32::from_white_alpha(18), theme::PAPER);
-        }
-        if c.m.is_some() {
-            chip(ui, tr("misja w atlasie 3D"), theme::BRASS_DIM, theme::PAPER);
-        }
-    });
-    if let Some(mid) = &c.m {
-        if let Some(mi) = missions::index_of(mid) {
-            if ui.add(theme::primary(&theme::ic(theme::icon::PLAY, "Pokaż misję w 3D"))).clicked() {
-                app.select_mission(mi, true);
-            }
-        }
-    }
-    if let Some(n) = c.norad {
-        if app.sats.current().find(n).is_some() && ui.button(theme::ic(theme::icon::GLOBE_HEMISPHERE_WEST, "Pokaż na orbicie")).clicked() {
-            app.open_craft(i);
-        }
-    }
-    if let Some(url) = c.photo_url() {
-        crate::photos::show(ui, &url, Some(&c.photo_credit()));
+    if c.m.is_none() {
+        theme::para(ui, "Karta z archiwum: dane i opis. Ten statek nie ma trasy 3D.");
     }
     if let Some(s) = cat.craft_short(c) {
         theme::para(ui, s.text);
@@ -292,60 +277,39 @@ pub fn craft(app: &mut App, ui: &mut egui::Ui, i: usize) {
 fn craft_body(app: &mut App, ui: &mut egui::Ui, i: usize, ids: bool) {
     let cat = catalog::get();
     let Some(c) = cat.crafts.get(i) else { return };
-    section(ui, if ids { "Dane" } else { "Z archiwum" });
+    card::heading(ui, if ids { "Najważniejsze dane" } else { "Z archiwum" });
+    let mut f = Facts::new();
     if ids {
-        fact_mono(ui, "COSPAR", &c.id);
+        f.add("COSPAR", &c.id);
+        f.add("Katalog NORAD", c.norad.map(|n| n.to_string()).unwrap_or_default());
+        f.add("Start", c.jd.map(time::fmt_datetime).unwrap_or_default());
     }
-    if let (true, Some(n)) = (ids, c.norad) {
-        fact_mono(ui, "Katalog NORAD", n.to_string());
-    }
-    if let Some(j) = c.jd {
-        fact_mono(ui, "Start", time::fmt_datetime(j));
-    }
-    if let Some(e) = c.end_jd {
-        fact_mono(ui, "Koniec", time::fmt_datetime(e));
-    }
-    let country = c.country();
-    if !country.is_empty() {
-        fact(ui, "Kraj", country);
-    }
-    if !c.op.is_empty() {
-        fact(ui, "Operator", c.op.join(", "));
-    }
-    if !c.maker.is_empty() {
-        fact(ui, "Producent", c.maker.join(", "));
-    }
-    if let Some(v) = &c.veh {
-        fact(ui, "Rakieta nośna", v);
-    }
-    if let Some(s) = &c.site {
-        fact(ui, "Miejsce startu", s);
-    }
-    if let Some(m) = c.mass {
-        fact_mono(ui, "Masa", fmt_mass(m));
-    }
-    if let Some(p) = &c.power {
-        fact_mono(ui, "Moc", p);
-    }
-    if !c.disc.is_empty() {
-        fact(ui, "Dziedziny", terms(&c.disc));
-    }
-    if !c.alt.is_empty() {
-        fact(ui, "Inne nazwy", c.alt.join(", "));
-    }
+    f.add("Koniec", c.end_jd.map(time::fmt_datetime).unwrap_or_default());
+    f.add("Kraj", c.country());
+    f.add("Operator", c.op.join(", "));
+    f.add("Producent", c.maker.join(", "));
+    f.add("Rakieta nośna", c.veh.clone().unwrap_or_default());
+    f.add("Miejsce startu", c.site.clone().unwrap_or_default());
+    f.add("Masa statku", c.mass.map(fmt_mass).unwrap_or_default());
+    f.add("Moc", c.power.clone().unwrap_or_default());
+    f.add("Dziedziny", terms(&c.disc));
+    f.add("Inne nazwy", c.alt.join(", "));
+    f.show(ui);
     if let Some(li) = c.launch.as_deref().and_then(|l| cat.launch(l)) {
-        ui.horizontal(|ui| {
-            ui.add_sized([150.0, 18.0], egui::Label::new(RichText::new(tr("Start rakiety")).color(theme::paper_3())));
-            if ui.link(&cat.launches[li].name).clicked() {
-                app.selection = Selection::Launch(li);
-            }
-        });
+        if theme::row_button(ui, theme::icon::ROCKET_LAUNCH, &tf!("Start rakiety: {}", cat.launches[li].name), false).clicked() {
+            app.selection = Selection::Launch(li);
+        }
     }
     launch_objects(app, ui, &c.id);
     if let Some(d) = cat.craft_desc(c) {
-        section(ui, "Opis");
+        card::heading(ui, "Opis");
         long_text(ui, &d);
     }
+    if let Some(url) = c.photo_url().filter(|u| !crate::photos::failed(u)) {
+        card::heading(ui, "Zdjęcie");
+        crate::photos::show(ui, &url, Some(&c.photo_credit()));
+    }
+    patch_credit(ui, c);
     sources(ui, &c.sources());
 }
 
@@ -354,54 +318,27 @@ fn craft_body(app: &mut App, ui: &mut egui::Ui, i: usize, ids: bool) {
 pub fn launch(app: &mut App, ui: &mut egui::Ui, i: usize) {
     let cat = catalog::get();
     let Some(l) = cat.launches.get(i) else { return };
-    ui.label(RichText::new(l.mission.as_deref().unwrap_or(&l.name)).size(22.0).strong());
-    ui.label(RichText::new(&l.name).color(theme::paper_3()));
-    ui.horizontal_wrapped(|ui| {
-        match l.success() {
-            Some(true) => chip(ui, tr("udany"), theme::OK.gamma_multiply(0.3), theme::PAPER),
-            Some(false) => chip(ui, tr("nieudany"), theme::SIGNAL.gamma_multiply(0.3), theme::PAPER),
-            None => {}
-        }
-        if let Some(k) = &l.kind {
-            chip(ui, cat.term(k), Color32::from_white_alpha(18), theme::PAPER);
-        }
-    });
-    if ui.button(theme::ic(theme::icon::CLOCK_COUNTER_CLOCKWISE, "Przejdź do chwili startu")).clicked() {
-        app.clock.jd = l.jd;
-        app.clock.playing = false;
-    }
-    if let Some(url) = &l.img {
-        crate::photos::show(ui, url, Some(&l.photo_credit()));
+    if l.mission.as_ref().is_some_and(|m| *m != l.name) {
+        ui.label(RichText::new(&l.name).color(theme::paper_2()));
     }
     if let Some(d) = cat.launch_desc(l) {
         long_text(ui, &d);
     }
-    section(ui, "Dane startu");
-    fact_mono(ui, "Data", time::fmt_datetime(l.jd));
-    if let Some(r) = &l.rocket {
-        fact(ui, "Rakieta nośna", r);
-    }
-    if let Some(p) = &l.provider {
-        fact(ui, "Operator startu", p);
-    }
-    if let Some(c) = &l.cc {
-        fact(ui, "Kraj", missions::country_name(c));
-    }
-    if let Some(s) = &l.site {
-        fact(ui, "Kosmodrom", s);
-    }
-    if let Some(p) = &l.pad {
-        fact(ui, "Stanowisko", p);
-    }
+    card::heading(ui, "Dane startu");
+    let mut f = Facts::new();
+    f.add("Data", time::fmt_datetime(l.jd));
+    f.add("Rakieta nośna", l.rocket.clone().unwrap_or_default());
+    f.add("Operator startu", l.provider.clone().unwrap_or_default());
+    f.add("Rodzaj", l.kind.as_deref().map(|k| cat.term(k)).unwrap_or_default());
+    f.add("Kosmodrom", l.site.clone().unwrap_or_default());
+    f.add("Stanowisko", l.pad.clone().unwrap_or_default());
+    f.add("Kraj", l.cc.as_deref().map(missions::country_name).unwrap_or_default());
     if let (Some(a), Some(b)) = (l.lat, l.lon) {
-        fact_mono(ui, "Współrzędne", format!("{a:.3}°, {b:.3}°"));
+        f.add("Współrzędne", format!("{a:.3}°, {b:.3}°"));
     }
-    if let Some(o) = &l.orbit {
-        fact(ui, "Orbita docelowa", cat.term(o));
-    }
-    if let Some(f) = &l.fail {
-        fact(ui, "Przyczyna awarii", f);
-    }
+    f.add("Orbita docelowa", l.orbit.as_deref().map(|o| cat.term(o)).unwrap_or_default());
+    f.add("Przyczyna awarii", l.fail.clone().unwrap_or_default());
+    f.show(ui);
     if let Some(d) = l.desig.clone() {
         let before = app.sats.current().objs.iter().any(|o| o.intl.starts_with(&d));
         if before {
@@ -409,15 +346,19 @@ pub fn launch(app: &mut App, ui: &mut egui::Ui, i: usize) {
         } else {
             let pays = cat.payloads(&d);
             if !pays.is_empty() {
-                section(ui, "Wyniesione obiekty");
+                card::heading(ui, "Wyniesione obiekty");
                 for k in pays.into_iter().take(40) {
                     let c = &cat.crafts[k];
-                    if theme::row_button(ui, theme::icon::CUBE, &format!("{}  ·  {}", c.id, cat.craft_name(c)), false).clicked() {
+                    if theme::row_button(ui, theme::icon::CUBE, &format!("{}  {}", c.id, cat.craft_name(c)), false).clicked() {
                         app.selection = Selection::Craft(k);
                     }
                 }
             }
         }
+    }
+    if let Some(url) = &l.img {
+        card::heading(ui, "Zdjęcie");
+        crate::photos::show(ui, url, Some(&l.photo_credit()));
     }
     sources(ui, &[("Launch Library 2 (The Space Devs)", l.source_url())]);
 }

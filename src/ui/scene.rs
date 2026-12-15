@@ -8,10 +8,11 @@ use glam::{DVec3, Mat3, Vec3};
 use crate::app::{App, Focus, Selection, JD_MAX, JD_MIN};
 use crate::astro::bodies::{self, BodyId, Kind as BKind, EARTH, MOON, SATURN, SUN};
 use crate::astro::time;
-use crate::missions;
+use crate::missions::{self, Kind};
 use crate::render::{BodyDraw, Frame, LineInst, PointInst, Renderer};
 use crate::sats;
 use crate::ui::theme;
+use crate::ui::things::{Thing, SECTIONS};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum PickKind {
@@ -117,6 +118,7 @@ impl App {
         if now {
             self.clock.jd = time::now();
             self.clock.rate = 1.0;
+            self.clock.playing = true;
         }
         if focus {
             match self.selection {
@@ -131,7 +133,13 @@ impl App {
         }
         let (missions_key, date_key) = ctx.input(|i| (i.key_pressed(egui::Key::M), i.key_pressed(egui::Key::D)));
         if missions_key {
-            self.missions_open = !self.missions_open;
+            self.toggle_section(crate::app::Tab::Missions);
+        }
+        // 1–4: działy w lewym panelu
+        for (key, (tab, ..)) in [egui::Key::Num1, egui::Key::Num2, egui::Key::Num3, egui::Key::Num4].into_iter().zip(SECTIONS) {
+            if ctx.input(|i| i.key_pressed(key)) {
+                self.toggle_section(tab);
+            }
         }
         if date_key {
             self.menu = match self.menu {
@@ -146,6 +154,9 @@ impl App {
                 self.menu = None;
             } else if self.missions_open {
                 self.missions_open = false;
+            } else if self.playback.as_ref().is_some_and(|p| !p.started) {
+                self.playback = None;
+                self.director = false;
             } else {
                 self.selection = Selection::None;
             }
@@ -187,6 +198,7 @@ impl App {
         let now = std::time::Instant::now();
         let dt = (now - self.last_frame).as_secs_f64().min(0.25);
         self.last_frame = now;
+        self.tick_playback(dt);
         if self.clock.playing {
             self.clock.jd = (self.clock.jd + self.clock.rate * dt / 86_400.0).clamp(JD_MIN, JD_MAX);
             ctx.request_repaint();
@@ -250,8 +262,12 @@ impl App {
             if self.trajs.get(i).is_some() {
                 self.pending_focus = None;
                 if self.selection == Selection::Mission(i) {
-                    let d = self.scene_dist.take().unwrap_or_else(|| self.mission_view_dist(i));
-                    self.set_focus(Focus::Mission(i), Some(d));
+                    if self.playback.as_ref().is_some_and(|p| p.mission == Some(i)) {
+                        self.aim_at_launch(i);
+                    } else {
+                        let d = self.scene_dist.take().unwrap_or_else(|| self.mission_view_dist(i));
+                        self.set_focus(Focus::Mission(i), Some(d));
+                    }
                 }
             } else {
                 self.trajs.request(i, &ctx);
@@ -288,8 +304,18 @@ impl App {
             }
             let c = bodies::position(id, jd);
             let rel = view.eye - c;
-            if rel.length() < b.radius * 1.01 {
-                let eye = c + rel.normalize_or(DVec3::Z) * b.radius * 1.02;
+            // przy statku (np. rakiecie na wyrzutni) oko może zejść tuż nad grunt
+            let (floor, lift) = match self.focus {
+                Focus::Mission(_) if self.cam.dist < 2.0e4 => (b.radius + 5.0, b.radius + 10.0),
+                _ => (b.radius * 1.01, b.radius * 1.02),
+            };
+            if rel.length() < floor {
+                let eye = c + rel.normalize_or(DVec3::Z) * lift;
+                if self.cam.animating() {
+                    // przelot obok ciała: odsuwamy tylko oko, kierunek przejścia zostaje
+                    view.eye = eye;
+                    break;
+                }
                 let d = eye - view.target;
                 if d.length() > 1.0 {
                     let dn = d.normalize();
@@ -386,9 +412,11 @@ impl App {
             _ => None,
         };
         let mut mission_marks: Vec<(usize, DVec3)> = Vec::new();
-        for &i in all_trajs.keys() {
+        let mut ids: Vec<usize> = all_trajs.keys().copied().collect();
+        ids.sort_unstable();
+        for i in ids {
             let m = &db.missions[i];
-            let show = Some(i) == sel_mission || (self.prefs.layers.missions && m.live_at(jd) && self.kind_visible(m.kind));
+            let show = Some(i) == sel_mission || (self.prefs.layers.missions && m.live_at(jd));
             if !show {
                 continue;
             }
@@ -401,8 +429,7 @@ impl App {
         let handoff_t = handed.map(|i| db.missions[i].launch_jd + crate::app::HANDOFF_D);
         if let (Some(i), true) = (sel_mission, self.prefs.layers.trajectory) {
             if let Some(t) = all_trajs.get(&i) {
-                let m = &db.missions[i];
-                let kc = m.kind.color();
+                let kc = Thing::Mission.rgb();
                 let base = bodies::position(t.frame, jd);
                 for s in &t.strips {
                     for k in 1..s.t.len() {
@@ -439,7 +466,7 @@ impl App {
         let mut part_marks: Vec<(usize, usize, DVec3)> = Vec::new();
         if let Some(i) = sel_mission {
             if let Some(t) = all_trajs.get(&i) {
-                let kc = db.missions[i].kind.color();
+                let kc = Thing::Mission.rgb();
                 for c in &t.companions {
                     let Some(p) = c.position(jd) else { continue };
                     part_marks.push((i, c.part, p));
@@ -494,7 +521,7 @@ impl App {
         // misja = obiekt z katalogu: jego orbita oraz to, co zostało z tego startu (człony, odłamki)
         if let Some(i) = sel_mission {
             if let Some(n) = self.mission_norad(i) {
-                let kc = db.missions[i].kind.color();
+                let kc = Thing::Mission.rgb();
                 if let (Some(_), Some(o)) = (handed, cat.find(n)) {
                     if o.alive_at(jd) {
                         let period = if o.period_min > 0.0 { o.period_min } else { 95.0 } / 1440.0;
@@ -558,13 +585,18 @@ impl App {
                 }
             }
         }
+        // satelity dopisane z katalogów są liczne: mniejsza kropka i nazwa dopiero po najechaniu
+        let quiet = |i: usize| {
+            let m = &db.missions[i];
+            m.auto && m.crew.is_empty() && m.kind != Kind::Cargo && matches!(m.traj, missions::TrajSpec::Orbit { .. })
+        };
         // znaczniki misji (punkty w scenie – przesłaniane przez planety)
         for &(i, p) in &mission_marks {
             if model_close == Some(i) {
                 continue;
             }
-            let c = db.missions[i].kind.color();
-            let size = if Some(i) == sel_mission { 9.0 } else { 6.0 };
+            let c = Thing::Mission.rgb();
+            let size = if Some(i) == sel_mission { 9.0 } else if quiet(i) { 4.0 } else { 6.0 };
             points.push(PointInst { p: v3(p - eye), size, color: [c[0], c[1], c[2], 1.0] });
         }
         for &(_, _, p) in &part_marks {
@@ -611,7 +643,9 @@ impl App {
 
         // ── etykiety i wskazywanie ──
         self.picks.clear();
-        let painter = ui.painter_at(rect);
+        // napisy i znaczniki tylko w wolnej części widoku – nie przebijają przez panele
+        let free = crate::ui::free_rect(self, &ctx);
+        let painter = ui.painter_at(free);
         let mut taken: Vec<egui::Rect> = Vec::new();
         let font = egui::FontId::proportional(12.5);
         let to_screen = |p: DVec3| view.project(p).map(|(s, d)| (rect.min + egui::vec2(s[0], s[1]), d));
@@ -621,7 +655,7 @@ impl App {
             if !force && taken.iter().any(|t| t.intersects(r)) {
                 return false;
             }
-            if !rect.contains_rect(r) && !force {
+            if !free.contains_rect(r) && !force {
                 return false;
             }
             taken.push(r);
@@ -631,7 +665,7 @@ impl App {
         };
         // zaznaczona misja najpierw (pierwszeństwo etykiety)
         let mut order: Vec<(usize, DVec3)> = mission_marks.clone();
-        order.sort_by_key(|(i, _)| if Some(*i) == sel_mission { 0 } else { 1 });
+        order.sort_by_key(|(i, _)| if Some(*i) == sel_mission { 0 } else { 1 + db.missions[*i].auto as u8 });
         for (i, p) in order {
             let Some((s, _)) = to_screen(p) else { continue };
             if occluded(eye, p, &spheres) {
@@ -640,11 +674,11 @@ impl App {
             let m = &db.missions[i];
             let sel = Some(i) == sel_mission;
             self.picks.push(Pick { kind: PickKind::Mission(i), at: s, r: 9.0 });
-            if self.prefs.layers.labels || sel {
-                label(&painter, &mut taken, s, &m.name, if sel { theme::PAPER } else { c32(m.kind.color(), 0.95) }, sel);
+            if (self.prefs.layers.labels && !quiet(i)) || sel {
+                label(&painter, &mut taken, s, &m.name, if sel { theme::PAPER } else { c32(Thing::Mission.rgb(), 0.95) }, sel);
             }
             if sel {
-                painter.circle_stroke(s, 10.0, egui::Stroke::new(1.5_f32, c32(m.kind.color(), 1.0)));
+                painter.circle_stroke(s, 10.0, egui::Stroke::new(1.5_f32, c32(Thing::Mission.rgb(), 1.0)));
             }
         }
         // części misji lecące osobno
@@ -669,7 +703,7 @@ impl App {
                         continue;
                     }
                     let past = e.jd <= jd;
-                    let col = if past { c32(m.kind.color(), 1.0) } else { c32(m.kind.color(), 0.5) };
+                    let col = if past { c32(Thing::Mission.rgb(), 1.0) } else { c32(Thing::Mission.rgb(), 0.5) };
                     let d = 4.0;
                     painter.add(egui::Shape::convex_polygon(vec![s + egui::vec2(0.0, -d), s + egui::vec2(d, 0.0), s + egui::vec2(0.0, d), s + egui::vec2(-d, 0.0)], col, egui::Stroke::new(1.0_f32, Color32::from_black_alpha(160))));
                     self.picks.push(Pick { kind: PickKind::Event(i, k), at: s, r: 7.0 });
@@ -734,7 +768,7 @@ impl App {
             if let Some(u) = self.upcoming_sel.and_then(|k| self.upcoming.get(&ctx).and_then(|v| v.get(k).cloned())) {
                 sites.push((format!("{} · {}", u.pad, crate::upcoming::countdown(u.jd, time::now())), u.lat, u.lon, 0));
             }
-            if self.prefs.tab == crate::app::Tab::Launches && self.prefs.catalog_open {
+            if self.prefs.tab == crate::app::Tab::Launches && self.prefs.catalog_open && self.launches_view == 1 {
                 let y = self.launch_year.unwrap_or_else(|| time::year(jd));
                 let (a, b) = (time::year_start(y), time::year_start(y + 1));
                 for l in cat.launches.iter().filter(|l| l.jd >= a && l.jd < b) {
@@ -757,10 +791,12 @@ impl App {
                 }
                 let Some((s, _)) = to_screen(p) else { continue };
                 let rad = if n > 0 { (3.0 + (n as f32).sqrt() * 1.6).min(14.0) } else { 5.0 };
-                painter.circle_filled(s, rad, theme::WARN.gamma_multiply(0.35));
-                painter.circle_stroke(s, rad, egui::Stroke::new(1.5_f32, theme::WARN));
+                painter.circle_filled(s, rad, Thing::Launch.color().gamma_multiply(0.35));
+                painter.circle_stroke(s, rad, egui::Stroke::new(1.5_f32, Thing::Launch.color()));
                 let text = if n > 0 { format!("{name} · {n}") } else { name };
-                label(&painter, &mut taken, s + egui::vec2(rad - 6.0, 0.0), &text, theme::WARN, n == 0);
+                // nazwa kosmodromu pod punktem – obok jest etykieta startującej misji
+                let drop = if n == 0 { 18.0 } else { 0.0 };
+                label(&painter, &mut taken, s + egui::vec2(rad - 6.0, drop), &text, Thing::Launch.color(), n == 0);
             }
         }
         // zaznaczony satelita
@@ -852,14 +888,10 @@ impl App {
         // skala odległości w lewym dolnym rogu widoku
         let km = self.cam.dist / 1000.0;
         let txt = if km > 0.05 * crate::astro::AU / 1000.0 { tf!("{:.2} AU od celu", self.cam.dist / crate::astro::AU) } else { tf!("{} od celu", crate::ui::fmt_km(km)) };
-        let left = if self.prefs.catalog_open { crate::ui::CATALOG_W } else { 0.0 };
-        painter.text(
-            egui::pos2(rect.left() + left + 16.0, rect.bottom() - crate::ui::TIMELINE_H - 14.0),
-            egui::Align2::LEFT_BOTTOM,
-            txt,
-            egui::FontId::proportional(12.0),
-            theme::paper_3(),
-        );
+        let g = painter.layout_no_wrap(txt, egui::FontId::proportional(12.0), theme::paper_2());
+        let at = free.left_bottom() + egui::vec2(16.0, -14.0 - g.size().y);
+        painter.rect_filled(egui::Rect::from_min_size(at, g.size()).expand2(egui::vec2(7.0, 4.0)), 6.0, Color32::from_black_alpha(130));
+        painter.galley(at, g, theme::paper_2());
     }
 
     /// Kamera reżyserska: tempo zegara zależy od odległości do najbliższego wydarzenia (zwalnia przy
@@ -879,9 +911,13 @@ impl App {
             self.clock.rate = crate::app::default_rate(m);
             return;
         }
+        // odliczanie trwa albo użytkownik zatrzymał czas
+        if self.playback.as_ref().is_some_and(|p| !p.started) || !self.clock.playing {
+            return;
+        }
+        self.playback = None;
         let dt = ctx.input(|i| i.stable_dt).clamp(0.001, 0.1) as f64;
         self.director_hold = (self.director_hold - dt).max(0.0);
-        self.clock.playing = true;
         if self.focus != Focus::Mission(i) && self.trajs.get(i).is_some() && self.mission_position(i, jd).is_some() {
             let d = self.mission_view_dist(i);
             self.set_focus(Focus::Mission(i), Some(d));
@@ -889,10 +925,10 @@ impl App {
         let start = m.launch_jd.min(jd);
         let next = m.events.iter().find(|e| e.jd > jd).map(|e| (e.jd - jd) * 86_400.0).unwrap_or_else(|| m.end_jd.map(|e| (e - jd) * 86_400.0).unwrap_or(3.0e8));
         let prev = m.events.iter().rev().find(|e| e.jd <= jd).map(|e| (jd - e.jd) * 86_400.0).unwrap_or((jd - start) * 86_400.0 + 1.0);
-        // do następnego wydarzenia w ok. 6 s, po wydarzeniu chwilę wolniej
-        let target = (next / 6.0).min(prev.max(6.0) * 0.6).clamp(3.0, 4.0e6);
+        // do następnego wydarzenia w ok. 10 s, po wydarzeniu dłuższa chwila spokoju
+        let target = (next / 10.0).min(prev.max(4.0) * 0.25).clamp(1.0, 4.0e6);
         let cur = self.clock.rate.abs().max(1.0);
-        let k = 1.0 - (-dt * 2.5).exp();
+        let k = 1.0 - (-dt * 1.5).exp();
         self.clock.rate = (cur.ln() + (target.ln() - cur.ln()) * k).exp();
         // odległość kamery: blisko przy wydarzeniach (rakieta, model statku), dalej w rejsie
         if self.director_hold <= 0.0 && !self.cam.animating() && self.focus == Focus::Mission(i) {
@@ -903,7 +939,7 @@ impl App {
                 _ => self.mission_view_dist(i) * if close { 0.5 } else { 1.0 },
             }
             .max(self.min_dist());
-            let k = 1.0 - (-dt * 1.2).exp();
+            let k = 1.0 - (-dt * 0.6).exp();
             self.cam.dist = (self.cam.dist.ln() + (want.ln() - self.cam.dist.ln()) * k).exp();
             self.cam.yaw += dt * 0.04;
         }
@@ -948,21 +984,17 @@ impl App {
         }
     }
 
-    pub fn kind_visible(&self, k: missions::Kind) -> bool {
-        self.prefs.kinds.is_empty() || self.prefs.kinds.contains(&k)
-    }
-
     pub fn pick_label(&self, k: PickKind) -> String {
         let db = missions::db();
         match k {
-            PickKind::Body(b) => bodies::get(b).name().to_string(),
+            PickKind::Body(b) => format!("{}: {}", Thing::Body.name(), bodies::get(b).name()),
             PickKind::Mission(i) => {
                 let m = &db.missions[i];
-                format!("{} · {}", m.name, m.kind.label())
+                format!("{}: {}", m.kind.single(), m.name)
             }
             PickKind::Sat(n) => {
                 let cat = self.sats.current();
-                cat.find(n).map(|o| format!("{} · NORAD {}", o.name, o.norad)).unwrap_or_default()
+                cat.find(n).map(|o| format!("{}: {}", o.kind.single(), o.name)).unwrap_or_default()
             }
             PickKind::Event(i, e) => {
                 let ev = &db.missions[i].events[e];

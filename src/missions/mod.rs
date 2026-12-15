@@ -200,10 +200,12 @@ pub enum Kind {
     Solar,
     Observatory,
     Satellite,
+    Cargo,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 8] = [Kind::Crewed, Kind::Station, Kind::Lunar, Kind::Planetary, Kind::SmallBody, Kind::Solar, Kind::Observatory, Kind::Satellite];
+    /// Kolejność jest zapisywana w ustawieniach filtrów – nowe rodzaje tylko na końcu.
+    pub const ALL: [Kind; 9] = [Kind::Crewed, Kind::Station, Kind::Lunar, Kind::Planetary, Kind::SmallBody, Kind::Solar, Kind::Observatory, Kind::Satellite, Kind::Cargo];
 
     fn parse(s: &str) -> Kind {
         match s {
@@ -214,6 +216,7 @@ impl Kind {
             "small-body" => Kind::SmallBody,
             "solar" => Kind::Solar,
             "observatory" => Kind::Observatory,
+            "cargo" => Kind::Cargo,
             _ => Kind::Satellite,
         }
     }
@@ -227,7 +230,23 @@ impl Kind {
             Kind::SmallBody => "Komety i planetoidy",
             Kind::Solar => "Słoneczne",
             Kind::Observatory => "Obserwatoria",
-            Kind::Satellite => "Satelity",
+            Kind::Satellite => "Satelitarne",
+            Kind::Cargo => "Zaopatrzenie stacji",
+        })
+    }
+
+    /// Nazwa jednej misji tego rodzaju (nagłówek szczegółów, podpowiedzi).
+    pub fn single(self) -> &'static str {
+        crate::i18n::tr(match self {
+            Kind::Crewed => "Lot załogowy",
+            Kind::Station => "Stacja kosmiczna",
+            Kind::Lunar => "Misja księżycowa",
+            Kind::Planetary => "Misja planetarna",
+            Kind::SmallBody => "Misja do komety lub planetoidy",
+            Kind::Solar => "Misja słoneczna",
+            Kind::Observatory => "Obserwatorium kosmiczne",
+            Kind::Satellite => "Misja satelitarna",
+            Kind::Cargo => "Statek zaopatrzeniowy",
         })
     }
 
@@ -242,10 +261,11 @@ impl Kind {
             Kind::Solar => icon::SUN,
             Kind::Observatory => icon::BINOCULARS,
             Kind::Satellite => icon::BROADCAST,
+            Kind::Cargo => icon::PACKAGE,
         }
     }
 
-    /// Barwa misji na mapie (liniowa sRGB 0–1).
+    /// Barwa rodzaju na wykresach (na mapie wszystkie misje mają jedną barwę – `Thing::Mission`).
     pub fn color(self) -> [f32; 3] {
         match self {
             Kind::Crewed => [1.0, 0.62, 0.35],
@@ -256,6 +276,7 @@ impl Kind {
             Kind::Solar => [1.0, 0.78, 0.3],
             Kind::Observatory => [0.78, 0.6, 1.0],
             Kind::Satellite => [0.5, 0.9, 0.95],
+            Kind::Cargo => [0.72, 0.62, 0.5],
         }
     }
 }
@@ -312,6 +333,12 @@ pub struct Mission {
     pub photo_en: Option<String>,
     pub photo_author: Option<String>,
     pub traj: TrajSpec,
+    /// Opis pochodzi z Wikipedii (CC BY-SA 4.0) – trzeba podać źródło.
+    #[serde(default)]
+    pub wiki: Vec<String>,
+    /// Misja z `missions_auto.json` (dane z katalogów), a nie opracowana ręcznie.
+    #[serde(skip)]
+    pub auto: bool,
     #[serde(skip)]
     pub launch_jd: f64,
     #[serde(skip)]
@@ -459,6 +486,14 @@ pub struct Db {
     by_id: HashMap<String, usize>,
 }
 
+/// Misje dopisane z katalogów: `tools/missions/build_missions.py`.
+#[derive(Deserialize, Default)]
+struct Auto {
+    missions: Vec<Mission>,
+    sites: Vec<Site>,
+    vehicles: Vec<Vehicle>,
+}
+
 fn load() -> Db {
     let mut missions: Vec<Mission> = match serde_json::from_str(include_str!("../../data/missions.json")) {
         Ok(m) => m,
@@ -467,6 +502,16 @@ fn load() -> Db {
             Vec::new()
         }
     };
+    let mut auto: Auto = serde_json::from_str(include_str!("../../data/missions_auto.json")).unwrap_or_else(|e| {
+        log::error!("misje z katalogów: {e}");
+        Auto::default()
+    });
+    for mut m in auto.missions.drain(..) {
+        if missions.iter().all(|x| x.id != m.id) {
+            m.auto = true;
+            missions.push(m);
+        }
+    }
     for m in &mut missions {
         m.launch_jd = time::parse(&m.launch).unwrap_or(time::J2000);
         m.end_jd = m.end.as_deref().and_then(time::parse);
@@ -482,11 +527,13 @@ fn load() -> Db {
         m.events.sort_by(|a, b| a.jd.total_cmp(&b.jd));
     }
     missions.sort_by(|a, b| a.launch_jd.total_cmp(&b.launch_jd));
-    let vehicles: Vec<Vehicle> = serde_json::from_str(include_str!("../../data/vehicles.json")).unwrap_or_else(|e| {
+    let mut vehicles: Vec<Vehicle> = serde_json::from_str(include_str!("../../data/vehicles.json")).unwrap_or_else(|e| {
         log::error!("rakiety: {e}");
         Vec::new()
     });
-    let sites: Vec<Site> = serde_json::from_str(include_str!("../../data/sites.json")).unwrap_or_default();
+    let mut sites: Vec<Site> = serde_json::from_str(include_str!("../../data/sites.json")).unwrap_or_default();
+    vehicles.append(&mut auto.vehicles);
+    sites.append(&mut auto.sites);
     let by_id = missions.iter().enumerate().map(|(i, m)| (m.id.clone(), i)).collect();
     Db { missions, vehicles, sites, by_id }
 }
@@ -524,6 +571,40 @@ pub fn country_name(code: &str) -> String {
         "INT" => if pl { "międzynarodowa" } else { "international" },
         "KZ" => if pl { "Kazachstan" } else { "Kazakhstan" },
         "GF" => if pl { "Gujana Francuska" } else { "French Guiana" },
+        "DE" => if pl { "Niemcy" } else { "Germany" },
+        "SE" => if pl { "Szwecja" } else { "Sweden" },
+        "CA" => if pl { "Kanada" } else { "Canada" },
+        "BR" => if pl { "Brazylia" } else { "Brazil" },
+        "IL" => if pl { "Izrael" } else { "Israel" },
+        "IT" => if pl { "Włochy" } else { "Italy" },
+        "NL" => if pl { "Holandia" } else { "Netherlands" },
+        "TW" => if pl { "Tajwan" } else { "Taiwan" },
+        "IR" => "Iran",
+        "UA" => if pl { "Ukraina" } else { "Ukraine" },
+        "PL" => if pl { "Polska" } else { "Poland" },
+        "CZ" => if pl { "Czechy" } else { "Czechia" },
+        "DK" => if pl { "Dania" } else { "Denmark" },
+        "DZ" => if pl { "Algieria" } else { "Algeria" },
+        "TH" => if pl { "Tajlandia" } else { "Thailand" },
+        "VE" => if pl { "Wenezuela" } else { "Venezuela" },
+        "KP" => if pl { "Korea Płn." } else { "North Korea" },
+        "EG" => if pl { "Egipt" } else { "Egypt" },
+        "AU" => "Australia",
+        "ES" => if pl { "Hiszpania" } else { "Spain" },
+        "MY" => if pl { "Malezja" } else { "Malaysia" },
+        "CH" => if pl { "Szwajcaria" } else { "Switzerland" },
+        "AR" => if pl { "Argentyna" } else { "Argentina" },
+        "CL" => "Chile",
+        "BY" => if pl { "Białoruś" } else { "Belarus" },
+        "TR" => if pl { "Turcja" } else { "Turkey" },
+        "EC" => if pl { "Ekwador" } else { "Ecuador" },
+        "VN" => if pl { "Wietnam" } else { "Vietnam" },
+        "AZ" => if pl { "Azerbejdżan" } else { "Azerbaijan" },
+        "SG" => if pl { "Singapur" } else { "Singapore" },
+        "PK" => "Pakistan",
+        "VA" => if pl { "Watykan" } else { "Vatican" },
+        "SN" => "Senegal",
+        "MH" => if pl { "Wyspy Marshalla" } else { "Marshall Islands" },
         "FR" => if pl { "Francja" } else { "France" },
         "UK" | "GB" => if pl { "Wielka Brytania" } else { "United Kingdom" },
         other => other,
@@ -538,7 +619,7 @@ mod tests {
     #[test]
     fn database_loads() {
         let d = db();
-        assert!(d.missions.len() >= 60, "{}", d.missions.len());
+        assert!(d.missions.len() >= 1000, "{}", d.missions.len());
         for m in &d.missions {
             assert!(time::parse(&m.launch).is_some(), "{}: start", m.id);
             for e in &m.events {

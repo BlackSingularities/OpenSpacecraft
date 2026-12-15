@@ -9,6 +9,9 @@ wbudowuje te pliki w siebie. Z sieci program dociąga tylko zdjęcia (z pamięci
 | [NASA NSSDCA Master Catalog](https://nssdc.gsfc.nasa.gov/nmc/) | pełne opisy, fakty, dziedziny, inne nazwy | domena publiczna |
 | [Launch Library 2](https://thespacedevs.com/llapi) (The Space Devs) | historia startów: godzina, rakieta, stanowisko, opis misji, zdjęcie | dane udostępniane z podaniem źródła |
 | [CelesTrak SATCAT](https://celestrak.org/satcat/) | właściciel obiektu, NORAD, data deorbitacji | publiczne |
+| [GCAT](https://planet4589.org/space/gcat/) (Jonathan McDowell) | orbity robocze, chwile rozdzielenia, wymiary rakiet | CC BY 4.0 |
+| [Wikipedia](https://www.wikipedia.org) (pl, en) | wstępy artykułów jako krótkie opisy misji | CC BY-SA 4.0 |
+| [Wikimedia Commons](https://commons.wikimedia.org) | naszywki misji | różne, zapisane przy pliku |
 
 ## Odświeżenie danych
 
@@ -18,6 +21,12 @@ python -I tools/catalog/fetch_nssdca.py       # ~1 h (strony cache'owane w raw/,
 python -I tools/catalog/fetch_ll2.py          # ~2 min
 curl -o tools/catalog/raw/satcat.csv https://celestrak.org/pub/satcat.csv
 python -I tools/catalog/build_catalog.py      # fuzja → data/catalog/
+# misje 3D z katalogów i naszywki (gcat_satcat.tsv i gcat_lv.tsv z planet4589.org w raw/)
+python -X utf8 tools/catalog/fetch_ll2_flights.py      # załogi, dokowania, lądowania
+python -X utf8 tools/catalog/fetch_wiki.py             # ~1 h: opisy i naszywki z artykułów
+python -X utf8 tools/catalog/fetch_patch_picks.py      # naszywki wybrane ręcznie
+python -X utf8 tools/missions/build_missions.py        # → data/missions_auto.json, data/catalog/patches.json
+python -I tools/catalog/build_catalog.py               # ponownie: powiązanie nowych misji
 ```
 
 Surowe odpowiedzi leżą w `tools/catalog/raw/` (poza gitem). Aby wymusić ponowne pobranie, usuń odpowiedni plik lub katalog.
