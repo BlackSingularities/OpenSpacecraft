@@ -1,17 +1,15 @@
 //! Satelita nad Ziemią: mapa ze śladem naziemnym i przeloty nad miejscem obserwatora.
-//! Plus kafelki z odczytami na żywo dla zaznaczonej misji.
 
 use std::sync::OnceLock;
 
 use eframe::egui::{self, Color32, RichText, Stroke};
 use glam::DVec3;
 
-use super::{fmt_km, fmt_speed, section, theme};
+use super::{card, theme};
 use crate::app::App;
-use crate::astro::bodies::{self, EARTH, MOON, SUN};
-use crate::astro::{time, C};
+use crate::astro::bodies::{self, EARTH};
+use crate::astro::time;
 use crate::i18n::tr;
-use crate::missions::traj;
 use crate::passes;
 
 /// Szerokość i długość geograficzna punktu pod satelitą.
@@ -128,7 +126,7 @@ pub fn sat_tools(app: &mut App, ui: &mut egui::Ui, norad: u32) {
     if !o.alive_at(jd) || o.period_min <= 0.0 {
         return;
     }
-    section(ui, "Ślad nad Ziemią");
+    card::heading(ui, "Ślad nad Ziemią");
     let period = o.period_min / 1440.0;
     {
         let cat2 = cat.clone();
@@ -136,7 +134,7 @@ pub fn sat_tools(app: &mut App, ui: &mut egui::Ui, norad: u32) {
         ground_track(app, ui, &pos, period.min(0.6));
     }
     // przeloty
-    section(ui, &tf!("Przeloty nad: {}", app.settings.home_name));
+    card::heading(ui, &tf!("Przeloty nad: {}", app.settings.home_name));
     let key = (norad, (jd * 24.0).floor() as i64, app.settings.home_lat.to_bits(), app.settings.home_lon.to_bits());
     let fresh = app.passes.as_ref().is_some_and(|(k, _)| *k == key);
     if !fresh {
@@ -175,55 +173,9 @@ pub fn sat_tools(app: &mut App, ui: &mut egui::Ui, norad: u32) {
         clip.text(rect.left_bottom() + egui::vec2(32.0, -6.0), egui::Align2::LEFT_BOTTOM, line2, egui::FontId::proportional(11.5), theme::paper_3());
         if resp.on_hover_text(tr("Czas lokalny. Kliknij, by przenieść zegar na początek przelotu.")).clicked() {
             app.clock.jd = ps.start - 1.0 / 1440.0;
-            app.clock.rate = 10.0;
+            app.clock.rate = 1.0;
             app.clock.playing = true;
         }
     }
     ui.label(RichText::new(tr("Miejsce zmienisz w ustawieniach albo kliknięciem w mapę.")).small().color(theme::paper_3()));
-}
-
-/// Kafelki z odczytami na żywo (wysokość, prędkość, odległości, opóźnienie sygnału).
-pub fn telemetry(app: &App, ui: &mut egui::Ui, i: usize) {
-    let jd = app.clock.jd;
-    let Some((p, _)) = app.mission_position(i, jd) else { return };
-    let h = 2.0 / 86_400.0;
-    let v = match (app.mission_position(i, jd + h), app.mission_position(i, jd - h)) {
-        (Some((a, _)), Some((b, _))) => (a - b) / 4.0,
-        _ => DVec3::ZERO,
-    };
-    let near = traj::nearest_body(p, jd);
-    let earth = bodies::position(EARTH, jd);
-    let moon = bodies::position(MOON, jd);
-    let de = (p - earth).length();
-    let mut tiles: Vec<(String, String)> = Vec::new();
-    if near != SUN {
-        let b = bodies::get(near);
-        let alt = (p - bodies::position(near, jd)).length() - b.radius;
-        tiles.push((tf!("Wysokość · {}", b.name()), fmt_km(alt.max(0.0) / 1000.0)));
-        tiles.push((tf!("Prędkość · {}", b.name()), fmt_speed((v - bodies::velocity(near, jd)).length())));
-    } else {
-        tiles.push((tr("Prędkość · Słońce").into(), fmt_speed(v.length())));
-        tiles.push((tr("Od Słońca").into(), tf!("{:.3} AU", p.length() / crate::astro::AU)));
-    }
-    tiles.push((tr("Od Ziemi").into(), if de > 0.05 * crate::astro::AU { tf!("{:.3} AU", de / crate::astro::AU) } else { fmt_km(de / 1000.0) }));
-    if de < 3.0e9 {
-        tiles.push((tr("Od Księżyca").into(), fmt_km((p - moon).length() / 1000.0)));
-    }
-    let lt = de / C;
-    tiles.push((tr("Sygnał z Ziemi").into(), if lt < 60.0 { tf!("{:.2} s", lt) } else { time::fmt_duration(lt / 86_400.0) }));
-    let cols = 3;
-    let gap = 6.0;
-    let w = (ui.available_width() - gap * (cols as f32 - 1.0)) / cols as f32;
-    for row in tiles.chunks(cols) {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = gap;
-            for (k, v) in row {
-                let (rect, _) = ui.allocate_exact_size(egui::vec2(w, 46.0), egui::Sense::hover());
-                let p = ui.painter();
-                p.rect_filled(rect, 8.0, Color32::from_white_alpha(9));
-                p.text(rect.left_top() + egui::vec2(8.0, 6.0), egui::Align2::LEFT_TOP, k, egui::FontId::proportional(10.5), theme::paper_3());
-                p.text(rect.left_bottom() + egui::vec2(8.0, -6.0), egui::Align2::LEFT_BOTTOM, v, egui::FontId::monospace(13.5), theme::PAPER);
-            }
-        });
-    }
 }

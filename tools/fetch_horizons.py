@@ -1,4 +1,4 @@
-"""Pobiera z JPL Horizons rzeczywiste trajektorie sond z data/missions.json i zapisuje je
+"""Pobiera z JPL Horizons rzeczywiste trajektorie sond z data/missions.json i data/missions_auto.json, i zapisuje je
 w assets/trajectories.bin (wbudowywane w program).
 
 Uruchomienie z katalogu repozytorium:  python -I tools/fetch_horizons.py [id misji ...]
@@ -52,7 +52,7 @@ def query(cmd, center, start, stop, steps):
     url = API + "?" + urllib.parse.urlencode(params)
     for attempt in range(4):
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "OpenSpacecraft-tools/1.0"}), timeout=120) as r:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "space-catalog-tools/1.0"}), timeout=120) as r:
                 return r.read().decode("utf-8", "replace")
         except Exception as e:  # sieć bywa kapryśna
             print("   ponowienie:", e)
@@ -138,13 +138,16 @@ def mission_samples(m):
 
 def main():
     missions = json.loads((ROOT / "data" / "missions.json").read_text(encoding="utf-8"))
+    auto = ROOT / "data" / "missions_auto.json"
+    if auto.exists():
+        missions += json.loads(auto.read_text(encoding="utf-8"))["missions"]
     only = set(sys.argv[1:])
     out_file = ROOT / "assets" / "trajectories.bin"
     cache_dir = ROOT / "tools" / ".cache"
     cache_dir.mkdir(exist_ok=True)
     result = {}
     for m in missions:
-        if "horizons" not in m:
+        if not m.get("horizons"):
             continue
         cache = cache_dir / f"{m['id']}.json"
         if cache.exists() and (not only or m["id"] not in only):

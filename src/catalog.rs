@@ -100,7 +100,34 @@ pub struct Text<'a> {
     pub translated: bool,
 }
 
+/// Naszywka misji z Wikimedia Commons (tylko pliki ze znaną licencją).
+#[derive(Deserialize, Clone, Debug)]
+pub struct Patch {
+    pub file: String,
+    #[serde(default)]
+    pub author: String,
+    pub license: String,
+}
+
+impl Patch {
+    /// Miniatura o szerokości ok. `w` px (Commons udostępnia m.in. 120, 250 i 500).
+    pub fn thumb(&self, w: u32) -> String {
+        format!("https://commons.wikimedia.org/wiki/Special:FilePath/{}?width={w}", encode(&self.file))
+    }
+
+    pub fn page(&self) -> String {
+        format!("https://commons.wikimedia.org/wiki/File:{}", encode(&self.file))
+    }
+
+    /// Autor, źródło i licencja w jednym wierszu.
+    pub fn line(&self) -> String {
+        let a = crate::photos::clean_author(&self.author).map(|a| format!("{a}, ")).unwrap_or_default();
+        format!("{a}Wikimedia Commons, {}", self.license)
+    }
+}
+
 pub struct Catalog {
+    patches: HashMap<String, Patch>,
     pub crafts: Vec<Craft>,
     pub launches: Vec<Launch>,
     pl: HashMap<String, String>,
@@ -122,6 +149,10 @@ fn load() -> Catalog {
     });
     let pl: HashMap<String, String> = serde_json::from_str(include_str!("../data/catalog/pl.json")).unwrap_or_else(|e| {
         log::error!("tłumaczenia katalogu: {e}");
+        HashMap::new()
+    });
+    let patches: HashMap<String, Patch> = serde_json::from_str(include_str!("../data/catalog/patches.json")).unwrap_or_else(|e| {
+        log::error!("naszywki: {e}");
         HashMap::new()
     });
     for c in &mut crafts {
@@ -163,7 +194,7 @@ fn load() -> Catalog {
     let by_launch = launches.iter().enumerate().map(|(i, l)| (l.id.clone(), i)).collect();
     let by_desig = launches.iter().enumerate().filter_map(|(i, l)| l.desig.clone().map(|d| (d, i))).collect();
     let by_norad = crafts.iter().enumerate().filter_map(|(i, c)| c.norad.map(|n| (n, i))).collect();
-    Catalog { crafts, launches, pl, by_mission, by_launch, by_desig, by_norad, mission_of_desig }
+    Catalog { patches, crafts, launches, pl, by_mission, by_launch, by_desig, by_norad, mission_of_desig }
 }
 
 /// Człon rakiety, odłamek albo inny obiekt, który nie jest ładunkiem startu.
@@ -187,6 +218,14 @@ fn polish() -> bool {
 impl Catalog {
     pub fn craft_of_mission(&self, mission_id: &str) -> Option<usize> {
         self.by_mission.get(mission_id).copied()
+    }
+
+    pub fn patch(&self, c: &Craft) -> Option<&Patch> {
+        self.patches.get(&c.id).or_else(|| self.patches.get(&format!("m:{}", c.m.as_ref()?)))
+    }
+
+    pub fn patch_of_mission(&self, mission_id: &str) -> Option<&Patch> {
+        self.patches.get(&format!("m:{mission_id}")).or_else(|| self.craft_of_mission(mission_id).and_then(|i| self.patches.get(&self.crafts[i].id)))
     }
 
     pub fn launch(&self, id: &str) -> Option<usize> {

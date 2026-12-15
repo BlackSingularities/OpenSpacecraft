@@ -1,7 +1,8 @@
-//! Interfejs nad widokiem 3D: górny pasek, katalog (lewy panel), szczegóły (prawy panel),
-//! oś czasu, sterowanie kamerą, okna i paleta wyszukiwania.
+//! Interfejs nad widokiem 3D. Każde miejsce ma jedno zadanie: lewy panel – co oglądam (cztery działy
+//! z górnego paska), prawy – czym jest zaznaczona rzecz, dół – kiedy, menu „Widok” – co widać na mapie.
 
 pub mod archive;
+pub mod card;
 pub mod catalog;
 pub mod charts;
 pub mod datepick;
@@ -12,6 +13,7 @@ pub mod palette;
 pub mod scene;
 pub mod sky;
 pub mod theme;
+pub mod things;
 pub mod timeline;
 pub mod windows;
 
@@ -29,7 +31,8 @@ use crate::i18n::tr;
 pub const TOP_BAR_H: f32 = 56.0;
 pub const TIMELINE_H: f32 = 74.0;
 pub const CATALOG_W: f32 = 372.0;
-pub const DETAILS_W: f32 = 400.0;
+/// Miejsce zajmowane przez kartę zaznaczonej rzeczy razem z odstępem od krawędzi okna.
+pub const DETAILS_W: f32 = card::W + 14.0;
 
 /// Szkło pod obszarem z poprzedniej klatki: obraz pod nim jest rozmyty.
 pub fn glass_area(app: &mut App, ctx: &egui::Context, id: egui::Id, alpha: f32) {
@@ -75,23 +78,39 @@ pub fn fmt_mass(kg: f64) -> String {
     if kg >= 10_000.0 { tf!("{:.1} t", kg / 1000.0) } else { tf!("{} kg", group(kg.round() as i64)) }
 }
 
-/// Tempo zegara: „×1”, „1 h/s”, „30 d/s”, „1 rok/s”.
+/// Tempo zegara: ile czasu mija na ekranie w ciągu jednej sekundy („1 s = 10 min”).
 pub fn fmt_rate(r: f64) -> String {
     let a = r.abs();
     let s = if a < 1.5 {
-        tr("na żywo").to_string()
+        tr("czas rzeczywisty").to_string()
     } else if a < 60.0 {
-        tf!("{} s/s", a.round())
+        tf!("1 s = {} s", a.round())
     } else if a < 3_600.0 {
-        tf!("{} min/s", (a / 60.0).round())
+        tf!("1 s = {} min", (a / 60.0).round())
     } else if a < 86_400.0 {
-        tf!("{} h/s", (a / 3_600.0).round())
+        tf!("1 s = {} h", (a / 3_600.0).round())
     } else if a < 31_557_600.0 * 0.9 {
-        tf!("{} d/s", (a / 86_400.0).round())
+        tf!("1 s = {} d", (a / 86_400.0).round())
+    } else if a < 31_557_600.0 * 1.5 {
+        tr("1 s = 1 rok").to_string()
     } else {
-        tf!("{} lat/s", (a / 31_557_600.0).round())
+        tf!("1 s = {} lat", (a / 31_557_600.0).round())
     };
-    if r < 0.0 { format!("◀ {s}") } else { s }
+    if r < 0.0 { format!("{} {s}", theme::icon::REWIND) } else { s }
+}
+
+/// Część widoku 3D niezasłonięta paskami i panelami.
+pub fn free_rect(app: &App, ctx: &egui::Context) -> egui::Rect {
+    let mut r = ctx.content_rect();
+    r.min.y += TOP_BAR_H;
+    r.max.y -= TIMELINE_H;
+    if app.prefs.catalog_open {
+        r.min.x += CATALOG_W;
+    }
+    if details::open(app) {
+        r.max.x -= DETAILS_W;
+    }
+    r
 }
 
 /// Mały przycisk z ikoną na szkle (pasek, nawigacja).
@@ -123,6 +142,26 @@ pub fn menu_button(ui: &mut egui::Ui, glyph: &str, text: &str, on: bool, hint: &
     resp.on_hover_text(tr(hint))
 }
 
+/// Przycisk działu na górnym pasku: ikona w barwie rodzaju i nazwa (wąskie okno – sama ikona).
+fn section_button(ui: &mut egui::Ui, thing: things::Thing, text: &str, on: bool, hint: &str, wide: bool) -> egui::Response {
+    let font = egui::FontId::proportional(14.5);
+    let g = ui.painter().layout_no_wrap(tr(text).to_string(), font, if on { theme::PAPER } else { theme::paper_2() });
+    let w = if wide { g.size().x + 46.0 } else { 40.0 };
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(w, 36.0), egui::Sense::click());
+    theme::focus_ring(ui, &resp, rect, 9.0);
+    let p = ui.painter();
+    if on {
+        p.rect_filled(rect, 9.0, thing.color().gamma_multiply(0.2));
+    } else if resp.hovered() {
+        p.rect_filled(rect, 9.0, Color32::from_white_alpha(18));
+    }
+    p.text(egui::pos2(rect.left() + 20.0, rect.center().y), egui::Align2::CENTER_CENTER, thing.icon(), egui::FontId::proportional(18.0), thing.color());
+    if wide {
+        p.galley(egui::pos2(rect.left() + 36.0, rect.center().y - g.size().y / 2.0), g, theme::PAPER);
+    }
+    resp.on_hover_text(tr(hint))
+}
+
 const MONTHS: [&str; 12] = ["stycznia", "lutego", "marca", "kwietnia", "maja", "czerwca", "lipca", "sierpnia", "września", "października", "listopada", "grudnia"];
 
 /// „16 czerwca 1963” – data słownie.
@@ -132,7 +171,7 @@ pub fn fmt_long_date(jd: f64) -> String {
     tf!("{} {} {}", d.day(), tr(MONTHS[d.month0() as usize]), d.year())
 }
 
-/// Górny pasek na całą szerokość okna: panel, misje, ciała – data na środku – wyszukiwarka, warstwy, ustawienia.
+/// Górny pasek: cztery działy – data na środku – widok mapy, wyszukiwarka, pomoc i ustawienia.
 pub fn top_bar(app: &mut App, ctx: &egui::Context) {
     use chrono::Timelike;
     use crate::app::Menu;
@@ -149,21 +188,15 @@ pub fn top_bar(app: &mut App, ctx: &egui::Context) {
             ui.spacing_mut().item_spacing.x = 6.0;
             let logo = theme::logo(ui.ctx());
             ui.add(egui::Image::new(&logo).fit_to_exact_size(egui::vec2(30.0, 30.0)).corner_radius(7));
-            if screen.width() > 1400.0 {
+            if screen.width() > 1560.0 {
                 ui.label(RichText::new("OpenSpacecraft").size(17.0).strong());
             }
             ui.add_space(8.0);
-            if glyph_button(ui, theme::icon::SIDEBAR_SIMPLE, app.prefs.catalog_open, "Satelity i starty w wybranej chwili (Tab)").clicked() {
-                app.prefs.catalog_open = !app.prefs.catalog_open;
-            }
-            if menu_button(ui, theme::icon::ROCKET_LAUNCH, "Misje", app.missions_open, "Przeglądaj i filtruj misje (M)").clicked() {
-                app.missions_open = !app.missions_open;
-                app.menu = None;
-            }
-            let bodies_on = matches!(app.menu, Some((Menu::Bodies, _)));
-            let r = menu_button(ui, theme::icon::PLANET, "Ciała", bodies_on, "Planety, księżyce, planetoidy i komety");
-            if r.clicked() {
-                app.menu = if bodies_on { None } else { Some((Menu::Bodies, r.rect)) };
+            for (tab, thing, name, hint) in things::SECTIONS {
+                let on = app.prefs.catalog_open && app.prefs.tab == tab;
+                if section_button(ui, thing, name, on, hint, screen.width() > 1320.0).clicked() {
+                    app.toggle_section(tab);
+                }
             }
         });
         // data – najważniejszy element, na środku paska
@@ -187,7 +220,7 @@ pub fn top_bar(app: &mut App, ctx: &egui::Context) {
             p.rect_filled(rect, 12.0, bg);
             p.text(rect.left_center() + egui::vec2(16.0, 0.0), egui::Align2::LEFT_CENTER, theme::icon::CALENDAR_BLANK, egui::FontId::proportional(20.0), theme::BRASS);
             p.text(egui::pos2(rect.center().x + 8.0, rect.top() + 5.0), egui::Align2::CENTER_TOP, fmt_long_date(jd), egui::FontId::proportional(17.0), theme::PAPER);
-            let sub = format!("{:02}:{:02}:{:02} UTC  ·  {}", d.hour(), d.minute(), d.second(), state);
+            let sub = format!("{:02}:{:02}:{:02} UTC, {}", d.hour(), d.minute(), d.second(), state);
             p.text(egui::pos2(rect.center().x + 8.0, rect.bottom() - 5.0), egui::Align2::CENTER_BOTTOM, sub, egui::FontId::monospace(11.5), if live { theme::OK } else { theme::paper_2() });
             p.text(rect.right_center() - egui::vec2(14.0, 0.0), egui::Align2::RIGHT_CENTER, theme::icon::CARET_DOWN, egui::FontId::proportional(14.0), theme::paper_2());
             if resp.on_hover_text(tr("Wybierz datę i godzinę (D)")).clicked() {
@@ -208,39 +241,63 @@ pub fn top_bar(app: &mut App, ctx: &egui::Context) {
             if glyph_button(ui, theme::icon::MAGNIFYING_GLASS, app.palette.is_some(), "Szukaj misji, satelitów, ciał niebieskich (Ctrl+K)").clicked() {
                 app.palette = Some(Default::default());
             }
-            ui.separator();
-            let l = &mut app.prefs.layers;
-            for (on, glyph, hint) in [
-                (&mut l.stars, theme::icon::STAR, "Gwiazdy"),
-                (&mut l.small_bodies, theme::icon::METEOR, "Planetoidy i komety"),
-                (&mut l.sats, theme::icon::GLOBE_HEMISPHERE_WEST, "Satelity na orbicie (S)"),
-                (&mut l.missions, theme::icon::ROCKET, "Misje trwające w tej chwili"),
-                (&mut l.trajectory, theme::icon::PATH, "Trasa zaznaczonej misji"),
-                (&mut l.orbits, theme::icon::CIRCLE_DASHED, "Orbity (O)"),
-                (&mut l.labels, theme::icon::TAG, "Etykiety (L)"),
-            ] {
-                if glyph_button(ui, glyph, *on, hint).clicked() {
-                    *on = !*on;
-                }
+            let on = matches!(app.menu, Some((Menu::Layers, _)));
+            let r = menu_button(ui, theme::icon::STACK, "Widok", on, "Co widać na mapie i co oznaczają barwy");
+            if r.clicked() {
+                app.menu = if on { None } else { Some((Menu::Layers, r.rect)) };
             }
         });
     });
 }
 
-/// Rozwijane menu górnego paska: wybór daty albo lista ciał niebieskich.
+/// Wiersz menu „Widok”: barwa rodzaju, przełącznik i jedno zdanie objaśnienia.
+fn layer_row(ui: &mut egui::Ui, value: &mut bool, color: Option<Color32>, text: &str, hint: &str) {
+    ui.horizontal(|ui| {
+        let (r, _) = ui.allocate_exact_size(egui::vec2(12.0, 32.0), egui::Sense::hover());
+        if let Some(c) = color {
+            ui.painter().circle_filled(r.center(), 5.0, c);
+        }
+        theme::switch(ui, value, text).on_hover_text(tr(hint));
+    });
+}
+
+/// Warstwy mapy z podpisami; kropka to barwa, w jakiej dana rzecz jest rysowana.
+fn layers_menu(app: &mut App, ui: &mut egui::Ui) {
+    use things::Thing;
+    let l = &mut app.prefs.layers;
+    ui.label(RichText::new(tr("Co widać na mapie")).size(16.0).strong());
+    theme::para(ui, "Kropka pokazuje barwę, w jakiej rzecz jest rysowana.");
+    section(ui, "Rzeczy");
+    layer_row(ui, &mut l.missions, Some(Thing::Mission.color()), "Misje w locie", "Wszystkie misje, które trwają w wybranej chwili");
+    layer_row(ui, &mut l.sats, Some(Thing::Satellite.color()), "Satelity i odłamki", "Obiekty na orbicie Ziemi (S)");
+    layer_row(ui, &mut l.small_bodies, Some(theme::paper_3()), "Planetoidy i komety", "Cele misji kosmicznych");
+    layer_row(ui, &mut l.stars, Some(Color32::WHITE), "Gwiazdy", "9 tys. gwiazd widocznych gołym okiem");
+    section(ui, "Linie i napisy");
+    layer_row(ui, &mut l.trajectory, Some(Thing::Mission.color()), "Trasa zaznaczonej misji", "Jasna – przebyta, przygaszona – przed statkiem");
+    layer_row(ui, &mut l.orbits, None, "Orbity planet i księżyców", "Skrót: O");
+    layer_row(ui, &mut l.labels, None, "Nazwy", "Skrót: L");
+    ui.horizontal(|ui| {
+        let (r, _) = ui.allocate_exact_size(egui::vec2(12.0, 20.0), egui::Sense::hover());
+        ui.painter().circle_filled(r.center(), 5.0, Thing::Launch.color());
+        ui.label(RichText::new(tr("Kosmodromy – widoczne przy startach")).small().color(theme::paper_3()));
+    });
+}
+
+/// Rozwijane menu górnego paska: wybór daty albo warstwy mapy.
 pub fn menus(app: &mut App, ctx: &egui::Context) {
     use crate::app::Menu;
     let Some((menu, anchor)) = app.menu else { return };
     let screen = ctx.content_rect();
     let (pos, width) = match menu {
         Menu::Date => (egui::pos2(screen.center().x - 210.0, screen.top() + TOP_BAR_H + 6.0), 420.0),
-        Menu::Bodies => (egui::pos2(anchor.left().max(screen.left() + 8.0), screen.top() + TOP_BAR_H + 6.0), 340.0),
+        Menu::Layers => {
+            let right = if anchor.is_positive() { anchor.right() } else { screen.right() - 12.0 };
+            (egui::pos2(right - 320.0, screen.top() + TOP_BAR_H + 6.0), 320.0)
+        }
     };
-    let max_h = (screen.height() - TOP_BAR_H - TIMELINE_H - 24.0).max(240.0);
-    let mut close = false;
     let resp = egui::Area::new(egui::Id::new("menu-gorne")).fixed_pos(pos).order(egui::Order::Foreground).show(ctx, |ui| {
         egui::Frame::new()
-            .fill(theme::POPUP_FILL)
+            .fill(theme::POPUP_FILL.to_opaque())
             .corner_radius(14)
             .stroke(egui::Stroke::new(1.0_f32, theme::glass_edge()))
             .inner_margin(egui::Margin::same(14))
@@ -248,17 +305,14 @@ pub fn menus(app: &mut App, ctx: &egui::Context) {
                 ui.set_width(width - 28.0);
                 match menu {
                     Menu::Date => datepick::show(app, ui),
-                    Menu::Bodies => {
-                        ui.set_max_height(max_h - 28.0);
-                        close = catalog::bodies_list(app, ui);
-                    }
+                    Menu::Layers => layers_menu(app, ui),
                 }
             });
     });
     // kliknięcie poza menu (i poza przyciskiem, który je otworzył) zamyka je
     let rect = resp.response.rect;
     let outside = ctx.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !rect.contains(p) && !anchor.contains(p)));
-    if close || (outside && app.palette.is_none()) {
+    if outside && app.palette.is_none() && app.capture.is_none() {
         app.menu = None;
     }
 }
@@ -300,10 +354,18 @@ pub fn section(ui: &mut egui::Ui, text: &str) {
     ui.label(theme::kicker(text));
 }
 
+/// Podpis wiersza z danymi: stała szerokość, wyrównany do lewej.
+pub fn fact_key(ui: &mut egui::Ui, k: &str) {
+    ui.allocate_ui_with_layout(egui::vec2(150.0, 18.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        ui.set_min_width(150.0);
+        ui.add(egui::Label::new(RichText::new(tr(k)).color(theme::paper_3())).truncate());
+    });
+}
+
 /// Wiersz „etykieta – wartość” w panelu szczegółów.
 pub fn fact(ui: &mut egui::Ui, k: &str, v: impl Into<String>) {
     ui.horizontal_top(|ui| {
-        ui.add_sized([150.0, 18.0], egui::Label::new(RichText::new(tr(k)).color(theme::paper_3())).truncate());
+        fact_key(ui, k);
         ui.add(egui::Label::new(RichText::new(v.into()).color(theme::PAPER)).wrap());
     });
 }
@@ -311,7 +373,7 @@ pub fn fact(ui: &mut egui::Ui, k: &str, v: impl Into<String>) {
 /// Ten sam wiersz z wartością w czcionce danych technicznych.
 pub fn fact_mono(ui: &mut egui::Ui, k: &str, v: impl Into<String>) -> egui::Response {
     ui.horizontal(|ui| {
-        ui.add_sized([150.0, 18.0], egui::Label::new(RichText::new(tr(k)).color(theme::paper_3())).truncate());
+        fact_key(ui, k);
         ui.add(egui::Label::new(RichText::new(v.into()).monospace().color(theme::PAPER)).truncate())
     })
     .inner

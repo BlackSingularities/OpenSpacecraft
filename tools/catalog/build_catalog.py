@@ -61,6 +61,8 @@ def main():
     ns = load_json(RAW / "nssdca.json", {})
     ll = load_json(RAW / "ll2.json", [])
     missions = load_json(ROOT / "data" / "missions.json", [])
+    have = {m["id"] for m in missions}
+    missions += [m for m in load_json(ROOT / "data" / "missions_auto.json", {}).get("missions", []) if m["id"] not in have]
     commons_meta = load_json(RAW / "commons.json", {})  # fetch_commons.py: autor i licencja zdjęć
     satcat = {}
     if (RAW / "satcat.csv").exists():  # https://celestrak.org/pub/satcat.csv
@@ -126,6 +128,8 @@ def main():
             mm = re.match(r"([\d.,]+)\s*kg", n["facts"]["Mass"])
             if mm:
                 mass = float(mm.group(1).replace(",", ""))
+        if mass and mass > 130_000 and cospar != "1998-067A":
+            mass = None  # masa startowa razem z rakietą, nie masa statku
         t0 = w.get("t0") or (n.get("facts", {}).get("Launch Date"))
         sc_row = satcat.get(cospar, {})
         sources = ["wikidata"] + (["nssdca"] if n else []) + (["satcat"] if sc_row else [])

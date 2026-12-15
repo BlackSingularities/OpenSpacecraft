@@ -7,6 +7,7 @@ use std::sync::Mutex;
 use eframe::egui::{self, Color32, RichText, Stroke};
 
 use super::theme;
+use super::things::Thing;
 use crate::app::{App, Selection};
 use crate::astro::bodies::{self, EARTH};
 use crate::astro::time;
@@ -54,7 +55,7 @@ pub fn timeline(app: &mut App, ui: &mut egui::Ui, list: &[usize], height: f32) {
         p.text(egui::pos2(x, axis.center().y), egui::Align2::CENTER_CENTER, y.to_string(), egui::FontId::monospace(10.5), theme::paper_3());
         y += step;
     }
-    ui.label(RichText::new(tr("Odcinek od startu do końca misji. Kliknij – pokaż, dwuklik – odtwórz. Złota linia to wybrana data.")).small().color(theme::paper_3()));
+    ui.label(RichText::new(tr("Odcinek od startu do końca misji. Kliknij, by ją pokazać. Niebieska linia to wybrana data.")).small().color(theme::paper_3()));
     let total = rows.len();
     egui::ScrollArea::vertical().id_salt("os-czasu-misji").auto_shrink([false, false]).max_height(height - 60.0).show_rows(ui, ROW, total, |ui, range| {
         ui.set_max_width(width);
@@ -80,7 +81,7 @@ pub fn timeline(app: &mut App, ui: &mut egui::Ui, list: &[usize], height: f32) {
             }
             let name_clip = ui.painter_at(egui::Rect::from_min_size(rect.min, egui::vec2(NAME_W, ROW)));
             name_clip.text(rect.left_center() + egui::vec2(6.0, 0.0), egui::Align2::LEFT_CENTER, &m.name, egui::FontId::proportional(12.0), if sel { theme::PAPER } else { theme::paper_2() });
-            let kc = c32(m.kind.color());
+            let kc = Thing::Mission.color();
             let live = m.live_at(jd);
             let (a, b) = (x_of(rect.left(), m.launch_jd), x_of(rect.left(), end_of(m)));
             let bar = egui::Rect::from_min_max(egui::pos2(a, rect.top() + 4.0), egui::pos2(b.max(a + 3.0), rect.bottom() - 4.0));
@@ -96,10 +97,7 @@ pub fn timeline(app: &mut App, ui: &mut egui::Ui, list: &[usize], height: f32) {
                 ui.label(format!("{} – {}", time::fmt_date(m.launch_jd), m.end_jd.map(time::fmt_date).unwrap_or_else(|| m.status.label().to_string())));
                 ui.label(time::fmt_duration(end_of(m) - m.launch_jd));
             });
-            if resp.double_clicked() {
-                app.select_mission(i, true);
-                app.missions_open = false;
-            } else if resp.clicked() {
+            if resp.clicked() {
                 app.select_mission(i, false);
             }
         }
@@ -354,13 +352,13 @@ pub fn compare(app: &mut App, ui: &mut egui::Ui, list: &[usize], height: f32) {
             let max = va.unwrap_or(0.0).max(vb.unwrap_or(0.0)).max(1e-9);
             ui.horizontal(|ui| {
                 ui.add_sized([150.0, 30.0], egui::Label::new(RichText::new(tr(k)).color(theme::paper_3())));
-                for (v, m) in [(va, a), (vb, b)] {
+                for v in [va, vb] {
                     let (r, _) = ui.allocate_exact_size(egui::vec2(colw, 30.0), egui::Sense::hover());
                     let p = ui.painter();
                     match v {
                         Some(x) => {
                             let w = (r.width() - 6.0) * (x / max) as f32;
-                            p.rect_filled(egui::Rect::from_min_size(egui::pos2(r.left(), r.bottom() - 8.0), egui::vec2(w.max(2.0), 6.0)), 3.0, c32(m.kind.color()).gamma_multiply(0.8));
+                            p.rect_filled(egui::Rect::from_min_size(egui::pos2(r.left(), r.bottom() - 8.0), egui::vec2(w.max(2.0), 6.0)), 3.0, Thing::Mission.color().gamma_multiply(0.8));
                             p.text(r.left_top() + egui::vec2(0.0, 2.0), egui::Align2::LEFT_TOP, fmt(x), egui::FontId::monospace(13.0), theme::PAPER);
                         }
                         None => {
@@ -376,17 +374,17 @@ pub fn compare(app: &mut App, ui: &mut egui::Ui, list: &[usize], height: f32) {
                 ui.allocate_ui(egui::vec2(colw, 46.0), |ui| {
                     ui.set_width(colw);
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(m.kind.icon()).size(22.0).color(c32(m.kind.color())));
+                        ui.label(RichText::new(m.kind.icon()).size(22.0).color(Thing::Mission.color()));
                         ui.vertical(|ui| {
                             ui.label(RichText::new(&m.name).size(17.0).strong());
-                            ui.label(RichText::new(format!("{} · {}", m.kind.label(), m.status.label())).small().color(theme::paper_3()));
+                            ui.label(RichText::new(format!("{}, {}", m.kind.single(), m.status.label())).small().color(theme::paper_3()));
                         });
                     });
                 });
             }
         });
         ui.separator();
-        text_row(ui, "Agencja", a.agency.clone(), b.agency.clone());
+        text_row(ui, "Agencja", tr(&a.agency).to_string(), tr(&b.agency).to_string());
         text_row(ui, "Kraj", a.country_name(), b.country_name());
         text_row(ui, "Start", time::fmt_datetime(a.launch_jd), time::fmt_datetime(b.launch_jd));
         let end = |m: &Mission| m.end_jd.map(time::fmt_datetime).unwrap_or_else(|| m.status.label().to_string());
@@ -412,8 +410,8 @@ pub fn compare(app: &mut App, ui: &mut egui::Ui, list: &[usize], height: f32) {
             for &i in &ids {
                 ui.allocate_ui(egui::vec2(colw, 30.0), |ui| {
                     if ui.add(theme::primary(&theme::ic(theme::icon::PLAY, "Odtwórz"))).clicked() {
-                        app.select_mission(i, true);
                         app.missions_open = false;
+                        app.select_mission(i, true);
                     }
                 });
             }

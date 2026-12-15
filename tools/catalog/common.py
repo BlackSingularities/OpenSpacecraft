@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent.parent
 RAW = ROOT / "tools" / "catalog" / "raw"          # surowe odpowiedzi (poza gitem)
 OUT = ROOT / "data" / "catalog"                    # dane statyczne wbudowywane w program
-UA = "OpenSpacecraft-catalog/1.0 (+https://github.com/BlackSingularities/OpenSpacecraft)"
+UA = "space-catalog-tools/1.0"
 
 
 def fetch(url, *, cache_key=None, delay=0.0, accept=None, retries=4):

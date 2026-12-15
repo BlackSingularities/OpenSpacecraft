@@ -1,14 +1,14 @@
-//! Lewy panel: stan w wybranej chwili – satelity na orbicie i starty. Lista ciał niebieskich
-//! (menu „Ciała” na górnym pasku) też jest tutaj. Misje mają osobne okno (`missions_window`).
+//! Lewy panel: cztery działy otwierane z górnego paska – misje, satelity, starty, planety.
+//! Każdy ma tę samą budowę: nagłówek z barwą rodzaju, jedno zdanie wyjaśnienia i listę.
 
 use eframe::egui::{self, Color32, RichText};
 
+use super::things::{self, Thing};
 use super::{section, theme, toggle_chip, CATALOG_W, TIMELINE_H, TOP_BAR_H};
 use crate::app::{App, Selection, Tab};
 use crate::astro::bodies::{self, Kind as BKind};
 use crate::astro::time;
 use crate::i18n::tr;
-use crate::missions;
 use crate::sats;
 
 fn c32(c: [f32; 3]) -> Color32 {
@@ -27,35 +27,27 @@ pub fn catalog(app: &mut App, ctx: &egui::Context) {
         egui::Frame::new().fill(theme::glass_fill()).inner_margin(egui::Margin { left: 14, right: (14.0 - gutter) as i8, top: 12, bottom: 12 }).show(ui, |ui| {
             ui.set_width(CATALOG_W - 28.0 + gutter);
             ui.set_height(height - 24.0);
-            // nagłówek: wszystko w tym panelu dotyczy wybranej chwili
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(theme::icon::CALENDAR_BLANK).color(theme::BRASS));
-                ui.label(RichText::new(tf!("Stan na {}", super::fmt_long_date(app.clock.jd))).strong());
-            });
-            ui.add_space(2.0);
-            // zakładki (dawne „Misje” i „Ciała” są teraz na górnym pasku)
-            if !matches!(app.prefs.tab, Tab::Satellites | Tab::Launches) {
-                app.prefs.tab = Tab::Satellites;
-            }
-            ui.horizontal(|ui| {
-                let w = (CATALOG_W - 28.0 - 6.0) / 2.0;
-                ui.spacing_mut().item_spacing.x = 6.0;
-                for (tab, glyph, label) in [(Tab::Satellites, theme::icon::GLOBE_HEMISPHERE_WEST, "Satelity"), (Tab::Launches, theme::icon::ROCKET, "Starty")] {
-                    if theme::tile(ui, glyph, label, app.prefs.tab == tab, w).clicked() {
-                        app.prefs.tab = tab;
-                    }
-                }
-            });
-            ui.add_space(4.0);
+            let date = super::fmt_long_date(app.clock.jd);
+            let close = match app.prefs.tab {
+                Tab::Satellites => things::panel_header(ui, Thing::Satellite, "Satelity", &tf!("Obiekty krążące wokół Ziemi: satelity, człony rakiet i odłamki. Stan na {}.", date)),
+                Tab::Launches => things::panel_header(ui, Thing::Launch, "Starty", "Najbliższe zapowiedziane starty rakiet i każdy start orbitalny od 1957 r."),
+                Tab::Bodies => things::panel_header(ui, Thing::Body, "Ciała niebieskie", "Słońce, planety, księżyce, planetoidy i komety. Kliknij, by tam polecieć."),
+                Tab::Missions | Tab::Archive => things::panel_header(ui, Thing::Mission, "Misje", "Loty kosmiczne od Sputnika do dziś. Lista nie zależy od wybranej daty."),
+            };
             match app.prefs.tab {
+                Tab::Satellites => sats_tab(app, ui),
                 Tab::Launches => launches_tab(app, ui),
-                _ => sats_tab(app, ui),
+                Tab::Bodies => bodies_list(app, ui),
+                Tab::Missions | Tab::Archive => super::missions_window::panel(app, ui),
+            }
+            if close {
+                app.prefs.catalog_open = false;
             }
         });
     });
 }
 
-fn search_box(ui: &mut egui::Ui, text: &mut String, hint: &str) {
+pub fn search_box(ui: &mut egui::Ui, text: &mut String, hint: &str) {
     ui.add(egui::TextEdit::singleline(text).hint_text(format!("{}  {}", theme::icon::MAGNIFYING_GLASS, tr(hint))).desired_width(f32::INFINITY).margin(egui::Margin::symmetric(10, 7)));
 }
 
@@ -65,90 +57,43 @@ fn matches(hay: &str, needle: &str) -> bool {
 
 /* ── satelity ────────────────────────────────────────────────────────── */
 
+/// Wiek i liczność katalogu CelesTrak, z przyciskiem odświeżenia.
+fn data_state(app: &mut App, ui: &mut egui::Ui, cat: &sats::Catalog) {
+    ui.horizontal(|ui| {
+        let busy = app.sats.busy();
+        let (txt, col) = if busy {
+            (tr("Pobieranie katalogu CelesTrak…").to_string(), theme::WARN)
+        } else if cat.objs.is_empty() {
+            (tr("Brak danych – sprawdź połączenie z internetem").to_string(), theme::SIGNAL)
+        } else {
+            (tf!("{} obiektów · {} z aktualnymi elementami", super::group(cat.objs.len() as i64), super::group(cat.gp.len() as i64)), theme::paper_2())
+        };
+        if busy {
+            ui.add(egui::Spinner::new().size(14.0));
+        }
+        ui.label(RichText::new(txt).small().color(col));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui.add_enabled(!busy, egui::Button::new(theme::icon::ARROWS_CLOCKWISE).small()).on_hover_text(tr("Pobierz najnowsze dane z CelesTrak")).clicked() {
+                app.sats.load(ui.ctx().clone(), true);
+            }
+        });
+    });
+    if let Some(e) = app.sats.error.lock().ok().and_then(|e| e.clone()) {
+        ui.label(RichText::new(tf!("Nie udało się odświeżyć danych: {}", e)).small().color(theme::WARN));
+    }
+    if let Some(h) = cat.gp_age_h {
+        ui.label(RichText::new(tf!("Elementy orbitalne sprzed {:.0} h · katalog sprzed {:.0} h", h, cat.satcat_age_h.unwrap_or(0.0))).small().color(theme::paper_3()));
+    }
+}
+
 fn sats_tab(app: &mut App, ui: &mut egui::Ui) {
     let cat = app.sats.current();
     let jd = app.clock.jd;
     egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         ui.set_max_width(CATALOG_W - 28.0);
-        // stan danych
-        ui.horizontal(|ui| {
-            let busy = app.sats.busy();
-            let (txt, col) = if busy {
-                (tr("Pobieranie katalogu CelesTrak…").to_string(), theme::WARN)
-            } else if cat.objs.is_empty() {
-                (tr("Brak danych – sprawdź połączenie z internetem").to_string(), theme::SIGNAL)
-            } else {
-                (tf!("{} obiektów · {} z aktualnymi elementami", super::group(cat.objs.len() as i64), super::group(cat.gp.len() as i64)), theme::paper_2())
-            };
-            if busy {
-                ui.add(egui::Spinner::new().size(14.0));
-            }
-            ui.label(RichText::new(txt).small().color(col));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add_enabled(!busy, egui::Button::new(theme::icon::ARROWS_CLOCKWISE).small()).on_hover_text(tr("Pobierz najnowsze dane z CelesTrak")).clicked() {
-                    app.sats.load(ui.ctx().clone(), true);
-                }
-            });
-        });
-        if let Some(e) = app.sats.error.lock().ok().and_then(|e| e.clone()) {
-            ui.label(RichText::new(tf!("Nie udało się odświeżyć danych: {}", e)).small().color(theme::WARN));
-        }
-        if let Some(h) = cat.gp_age_h {
-            ui.label(RichText::new(tf!("Elementy orbitalne sprzed {:.0} h · katalog sprzed {:.0} h", h, cat.satcat_age_h.unwrap_or(0.0))).small().color(theme::paper_3()));
-        }
-        ui.add_space(4.0);
-        theme::switch(ui, &mut app.prefs.layers.sats, "Pokaż obiekty na orbicie");
-        // liczba obiektów na orbicie w bieżącej chwili
-        let mut counts = [0usize; 4];
-        let mut total = 0usize;
-        for o in cat.objs.iter().filter(|o| o.alive_at(jd)) {
-            counts[o.kind as usize] += 1;
-            total += 1;
-        }
-        section(ui, &tf!("Na orbicie {}", time::fmt_date(jd)));
-        ui.label(RichText::new(super::group(total as i64)).size(26.0).strong());
-        let f = &mut app.prefs.sat_filter;
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = egui::vec2(5.0, 5.0);
-            for t in sats::ObjType::ALL {
-                let on = f.types[t as usize];
-                let label = format!("{} · {}", t.label(), super::group(counts[t as usize] as i64));
-                if toggle_chip(ui, &label, Some("●"), on, c32(t.color(true))).clicked() {
-                    f.types[t as usize] = !on;
-                }
-            }
-        });
-        section(ui, "Orbita");
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = egui::vec2(5.0, 5.0);
-            for c in sats::OrbitClass::ALL {
-                let on = f.classes[c as usize];
-                if toggle_chip(ui, c.label(), None, on, theme::BRASS).clicked() {
-                    f.classes[c as usize] = !on;
-                }
-            }
-        });
-        section(ui, "Grupa");
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = egui::vec2(5.0, 5.0);
-            for g in sats::Group::ALL {
-                if toggle_chip(ui, g.label(), None, f.group == g, theme::TEAL).clicked() {
-                    f.group = g;
-                }
-            }
-        });
-        theme::switch(ui, &mut f.only_active, "Tylko działające satelity");
-        if let Some((_, v, _)) = &app.sat_visible {
-            ui.label(RichText::new(tf!("Na scenie: {} (dokładnie wg SGP4: {})", super::group(v.pos.len() as i64), super::group(v.precise as i64))).small().color(theme::paper_3()));
-        }
-        theme::para(ui, "Obiekty z aktualnymi elementami liczone są modelem SGP4. Pozostałe – także historyczne – krążą po orbitach odtworzonych z katalogu: wysokość, nachylenie i okres są prawdziwe, położenie na orbicie jest umowne.");
-        section(ui, "Obiekty na orbicie w kolejnych latach");
-        super::charts::population(ui, &cat, time::year(jd));
-        section(ui, "Satelity wyniesione w danym roku");
-        super::charts::launches(ui, &cat, time::year(jd));
-        section(ui, "Szukaj obiektu");
         search_box(ui, &mut app.sat_search, "Nazwa albo numer NORAD (np. ISS, 25544)");
-        if app.sat_search.trim().len() >= 2 {
+        let searching = app.sat_search.trim().len() >= 2;
+        if searching {
             let q = app.sat_search.trim().to_lowercase();
             let num: Option<u32> = q.parse().ok();
             let mut shown = 0;
@@ -173,19 +118,81 @@ fn sats_tab(app: &mut App, ui: &mut egui::Ui) {
                 ui.label(RichText::new(tr("Nic nie znaleziono.")).small().color(theme::paper_3()));
             }
         }
-        ui.add_space(8.0);
-        ui.label(RichText::new(tr("Dane: CelesTrak (SATCAT, elementy GP), model SGP4.")).small().color(theme::paper_3()));
+        if searching {
+            return;
+        }
+        if app.sats.busy() || cat.objs.is_empty() {
+            data_state(app, ui, &cat);
+        }
+        theme::switch(ui, &mut app.prefs.layers.sats, "Pokaż je na mapie");
+        // liczba obiektów na orbicie w bieżącej chwili
+        let mut counts = [0usize; 4];
+        let mut total = 0usize;
+        for o in cat.objs.iter().filter(|o| o.alive_at(jd)) {
+            counts[o.kind as usize] += 1;
+            total += 1;
+        }
+        ui.label(RichText::new(tf!("{} obiektów na orbicie", super::group(total as i64))).size(18.0).strong());
+        section(ui, "Rodzaj obiektu");
+        let f = &mut app.prefs.sat_filter;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(5.0, 5.0);
+            for t in sats::ObjType::ALL {
+                let on = f.types[t as usize];
+                let label = format!("{}  {}", t.label(), super::group(counts[t as usize] as i64));
+                if toggle_chip(ui, &label, Some("●"), on, c32(t.color(true))).clicked() {
+                    f.types[t as usize] = !on;
+                }
+            }
+        });
+        section(ui, "Orbita");
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(5.0, 5.0);
+            for c in sats::OrbitClass::ALL {
+                let on = f.classes[c as usize];
+                if toggle_chip(ui, c.label(), None, on, theme::BRASS).clicked() {
+                    f.classes[c as usize] = !on;
+                }
+            }
+        });
+        section(ui, "Grupa");
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(5.0, 5.0);
+            for g in sats::Group::ALL {
+                if toggle_chip(ui, g.label(), None, f.group == g, theme::BRASS).clicked() {
+                    f.group = g;
+                }
+            }
+        });
+        theme::switch(ui, &mut f.only_active, "Tylko działające satelity");
+        if let Some((_, v, _)) = &app.sat_visible {
+            ui.label(RichText::new(tf!("Na scenie: {} (dokładnie wg SGP4: {})", super::group(v.pos.len() as i64), super::group(v.precise as i64))).small().color(theme::paper_3()));
+        }
+        ui.add_space(6.0);
+        egui::CollapsingHeader::new(RichText::new(tr("Wykresy: orbita rok po roku"))).id_salt("wykresy-satelitow").show(ui, |ui| {
+            section(ui, "Obiekty na orbicie w kolejnych latach");
+            super::charts::population(ui, &cat, time::year(jd));
+            section(ui, "Satelity wyniesione w danym roku");
+            super::charts::launches(ui, &cat, time::year(jd));
+        });
+        egui::CollapsingHeader::new(RichText::new(tr("Skąd są te dane"))).id_salt("dane-satelitow").show(ui, |ui| {
+            data_state(app, ui, &cat);
+            theme::para(ui, "Obiekty z aktualnymi elementami liczone są modelem SGP4. Pozostałe – także historyczne – krążą po orbitach odtworzonych z katalogu: wysokość, nachylenie i okres są prawdziwe, położenie na orbicie jest umowne.");
+            theme::para(ui, "Dane: CelesTrak (SATCAT, elementy GP), model SGP4.");
+        });
     });
 }
 
 /* ── ciała ───────────────────────────────────────────────────────────── */
 
-/// Lista ciał niebieskich (menu „Ciała”); zwraca `true`, gdy wybrano ciało.
-pub fn bodies_list(app: &mut App, ui: &mut egui::Ui) -> bool {
-    let mut picked = false;
-    let width = ui.available_width();
-    search_box(ui, &mut app.body_search, "Planeta, księżyc, planetoida, kometa…");
-    egui::ScrollArea::vertical().auto_shrink([false, true]).show(ui, |ui| {
+/// Lista ciał niebieskich.
+fn bodies_list(app: &mut App, ui: &mut egui::Ui) {
+    let width = CATALOG_W - 28.0;
+    ui.scope(|ui| {
+        ui.set_max_width(width);
+        search_box(ui, &mut app.body_search, "Planeta, księżyc, planetoida, kometa…");
+    });
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
         ui.set_max_width(width);
         let groups: [(&str, &[BKind]); 5] = [
             ("Gwiazda", &[BKind::Star]),
@@ -231,7 +238,6 @@ pub fn bodies_list(app: &mut App, ui: &mut egui::Ui) -> bool {
                     }
                     if resp.clicked() {
                         app.select_body(i);
-                        picked = true;
                     }
                 });
             }
@@ -239,21 +245,25 @@ pub fn bodies_list(app: &mut App, ui: &mut egui::Ui) -> bool {
         ui.add_space(8.0);
         theme::para(ui, "Położenia planet: teoria VSOP87 (Bretagnon i Francou), Księżyca: ELP-2000/82 w ujęciu Meeusa, planetoid i komet: elementy JPL SBDB. Parametry fizyczne, obrót i tekstury: symulator Orbiter (licencja MIT).");
     });
-    picked
 }
 
 /* ── starty ──────────────────────────────────────────────────────────── */
 
 /// Odtworzenie startu z katalogu: chwila startu, kamera nad kosmodromem, zaznaczony pierwszy ładunek.
 fn play_launch(app: &mut App, l: &sats::Launch, cat: &sats::Catalog) {
-    app.clock.jd = l.jd;
-    app.clock.rate = 600.0;
-    app.clock.playing = true;
     app.launch_sel = Some(l.cospar.clone());
-    if let Some(&first) = l.objects.first() {
-        let n = cat.objs[first as usize].norad;
-        app.select_sat(n);
+    // dokładna godzina startu z Launch Library 2 zamiast północy z SATCAT
+    let arch = crate::catalog::get();
+    let known = arch.launch_by_desig(&l.cospar).map(|k| &arch.launches[k]);
+    let jd = known.map(|k| k.jd).unwrap_or(l.jd);
+    let Some(first) = l.objects.first().map(|&i| &cat.objs[i as usize]) else { return };
+    if let Some(i) = app.mission_of_norad(first.norad) {
+        app.select_mission(i, true);
+        return;
     }
+    let name = known.map(|k| k.name.clone()).unwrap_or_else(|| first.name.clone());
+    app.begin_playback(None, format!("{name}, {}", super::fmt_long_date(jd)), jd, 120.0, None);
+    app.select_sat(first.norad);
 }
 
 /// Kamera nad kosmodromem (Ziemia w środku, kosmodrom zwrócony do kamery).
@@ -272,7 +282,7 @@ fn upcoming_list(app: &mut App, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
     let now = time::now();
     ui.horizontal(|ui| {
-        ui.label(RichText::new(format!("{}  {}", theme::icon::TIMER, tr("Nadchodzące starty"))).size(15.0).strong());
+        ui.label(RichText::new(tr("Kliknij start, by zobaczyć kosmodrom")).small().color(theme::paper_3()));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if app.upcoming.loading() {
                 ui.add(egui::Spinner::new().size(13.0));
@@ -293,7 +303,7 @@ fn upcoming_list(app: &mut App, ui: &mut egui::Ui) {
         return;
     };
     ctx.request_repaint_after(std::time::Duration::from_secs(1));
-    let shown: Vec<(usize, &crate::upcoming::Upcoming)> = list.iter().enumerate().filter(|(_, u)| u.jd > now - 2.0 / 24.0).take(12).collect();
+    let shown: Vec<(usize, &crate::upcoming::Upcoming)> = list.iter().enumerate().filter(|(_, u)| u.jd > now - 2.0 / 24.0).take(40).collect();
     if shown.is_empty() {
         ui.label(RichText::new(tr("Brak zapowiedzianych startów.")).small().color(theme::paper_3()));
     }
@@ -357,14 +367,21 @@ fn upcoming_list(app: &mut App, ui: &mut egui::Ui) {
 
 fn launches_tab(app: &mut App, ui: &mut egui::Ui) {
     let cat = app.sats.current();
-    let db = missions::db();
     let sim_year = time::year(app.clock.jd);
     let year = app.launch_year.unwrap_or(sim_year).clamp(1957, time::year(time::now()));
-    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+    ui.scope(|ui| {
         ui.set_max_width(CATALOG_W - 28.0);
-        upcoming_list(app, ui);
-        ui.add_space(6.0);
-        ui.separator();
+        things::segments(ui, &mut app.launches_view, &[tr("Nadchodzące").to_string(), tr("Historia").to_string()]);
+    });
+    if app.launches_view == 0 {
+        egui::ScrollArea::vertical().id_salt("starty-nadchodzace").auto_shrink([false, false]).show(ui, |ui| {
+            ui.set_max_width(CATALOG_W - 28.0);
+            upcoming_list(app, ui);
+        });
+        return;
+    }
+    egui::ScrollArea::vertical().id_salt("starty-historia").auto_shrink([false, false]).show(ui, |ui| {
+        ui.set_max_width(CATALOG_W - 28.0);
         ui.horizontal(|ui| {
             if ui.button(theme::icon::CARET_LEFT).clicked() {
                 app.launch_year = Some((year - 1).max(1957));
@@ -403,7 +420,7 @@ fn launches_tab(app: &mut App, ui: &mut egui::Ui) {
                     ui.add_sized([150.0, 16.0], egui::Label::new(RichText::new(name).small()).truncate());
                     let w = ui.available_width() - 40.0;
                     let (r, _) = ui.allocate_exact_size(egui::vec2(w, 10.0), egui::Sense::hover());
-                    ui.painter().rect_filled(egui::Rect::from_min_size(r.min, egui::vec2(w * *n as f32 / max, 10.0)), 3.0, theme::BRASS.gamma_multiply(0.8));
+                    ui.painter().rect_filled(egui::Rect::from_min_size(r.min, egui::vec2(w * *n as f32 / max, 10.0)), 3.0, Thing::Launch.color().gamma_multiply(0.8));
                     ui.label(RichText::new(n.to_string()).monospace().small());
                 });
             }
@@ -411,20 +428,6 @@ fn launches_tab(app: &mut App, ui: &mut egui::Ui) {
         section(ui, "Starty w kolejnych latach");
         if let Some(y) = super::charts::launch_years(ui, &cat.launch_count, year) {
             app.launch_year = Some(y);
-        }
-        // misje z bazy, które wystartowały w tym roku
-        let ms: Vec<usize> = db.missions.iter().enumerate().filter(|(_, m)| m.launch_jd >= a && m.launch_jd < b).map(|(i, _)| i).collect();
-        if !ms.is_empty() {
-            section(ui, "Misje tego roku – odtwórz start");
-            for i in ms {
-                let m = &db.missions[i];
-                let veh = m.vehicle().map(|v| v.name.as_str()).unwrap_or("");
-                let r = theme::row_button(ui, m.kind.icon(), &format!("{}  ·  {}  ·  {}", &m.launch[5..10], m.name, veh), app.selection == Selection::Mission(i));
-                if r.clicked() {
-                    app.select_mission(i, true);
-                    app.clock.rate = 60.0;
-                }
-            }
         }
         section(ui, "Wszystkie starty – kliknij, by odtworzyć");
         let jd = app.clock.jd;
@@ -447,7 +450,7 @@ fn launches_tab(app: &mut App, ui: &mut egui::Ui) {
             let p = ui.painter();
             p.rect_filled(rect, 8.0, if sel { theme::BRASS_DIM } else if resp.hovered() { Color32::from_white_alpha(16) } else { Color32::TRANSPARENT });
             let past = l.jd <= jd;
-            p.circle_filled(rect.left_center() + egui::vec2(12.0, 0.0), 4.0, if past { theme::BRASS } else { theme::INK_4 });
+            p.circle_filled(rect.left_center() + egui::vec2(12.0, 0.0), 4.0, if past { Thing::Launch.color() } else { theme::INK_4 });
             let clip = rect.shrink2(egui::vec2(4.0, 0.0));
             let clip = if info.is_some() { clip.with_max_x(rect.right() - 36.0) } else { clip };
             let title = match ll {
@@ -468,13 +471,9 @@ fn launches_tab(app: &mut App, ui: &mut egui::Ui) {
             }
             if resp.clicked() && !info.as_ref().is_some_and(|i| i.2.clicked()) {
                 play_launch(app, l, &cat);
-                // dokładna godzina startu z Launch Library 2 zamiast północy z SATCAT
-                if let Some(k) = ll {
-                    app.clock.jd = arch.launches[k].jd - 60.0 / 86_400.0;
-                }
             }
         }
         ui.add_space(8.0);
-        theme::para(ui, "Starty pochodzą z katalogu SATCAT (CelesTrak): obiekty o wspólnym numerze COSPAR to jeden start. Godziny, rakiety i opisy – z Launch Library 2 (The Space Devs), wbudowane w program. Ikona ⓘ otwiera kartę startu.");
+        theme::para(ui, "Starty pochodzą z katalogu SATCAT (CelesTrak): obiekty o wspólnym numerze COSPAR to jeden start. Godziny, rakiety i opisy – z Launch Library 2 (The Space Devs), wbudowane w program. Kliknięcie odtwarza start, ikona po prawej otwiera jego kartę.");
     });
 }

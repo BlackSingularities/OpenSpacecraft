@@ -121,9 +121,7 @@ const BOUND_CANDIDATES: [(BodyId, f64, f64); 6] = [
 ];
 
 fn detect_bound(center: BodyId, t: &[f64], p: &[DVec3], v: &[DVec3]) -> Vec<Option<(BodyId, DVec3, DVec3)>> {
-    use rayon::prelude::*;
     (0..t.len())
-        .into_par_iter()
         .map(|k| {
             let dt_prev = if k > 0 { t[k] - t[k - 1] } else { f64::INFINITY };
             let dt_next = if k + 1 < t.len() { t[k + 1] - t[k] } else { f64::INFINITY };
@@ -193,12 +191,23 @@ fn parse_samples() -> Vec<(String, Arc<Samples>)> {
             raw.push((id, (center, t, pp, vv)));
         }
     }
-    raw.into_iter()
-        .map(|(id, (center, t, p, v))| {
-            let bound = detect_bound(center, &t, &p, &v);
-            (id, Arc::new(Samples { center, t, p, v, bound }))
-        })
-        .collect()
+    // Własne wątki, nie pula rayon: wczytanie zaczyna się w zadaniu puli, a czekający wątek rayon
+    // podkrada inne zadania – te czekałyby na te same próbki i cała pula stanęłaby na zawsze.
+    let queue = std::sync::Mutex::new(raw);
+    let out = std::sync::Mutex::new(Vec::new());
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+    std::thread::scope(|s| {
+        for _ in 0..threads {
+            s.spawn(|| loop {
+                let Some((id, (center, t, p, v))) = queue.lock().ok().and_then(|mut q| q.pop()) else { break };
+                let bound = detect_bound(center, &t, &p, &v);
+                if let Ok(mut o) = out.lock() {
+                    o.push((id, Arc::new(Samples { center, t, p, v, bound })));
+                }
+            });
+        }
+    });
+    out.into_inner().unwrap_or_default()
 }
 
 /// Próbki Horizons misji (wczytywane i analizowane leniwie, raz).
@@ -526,7 +535,23 @@ impl Builder<'_> {
             return;
         }
         let (orbit, t_ins) = self.ascent(end, peri, apo, inc);
-        self.push(t_ins, end, orbit);
+        // powrót: ostatnie pół godziny lotu schodzi z orbity na ziemię (albo do spłonięcia w atmosferze)
+        let floor = self.m.events.iter().rev().find(|e| (e.jd - end).abs() < 0.02).and_then(|e| match e.k.as_deref() {
+            Some("land") | Some("splash") => Some(0.0),
+            Some("entry") => Some(60_000.0),
+            _ => None,
+        });
+        let down = end - (30.0 / 1440.0_f64).min((end - t_ins) / 2.0);
+        match floor {
+            Some(alt) if end.is_finite() && down > t_ins => {
+                self.push(t_ins, down, orbit.clone());
+                // dalej wzdłuż toru orbity, więc kierunek lotu się nie zmienia
+                let local = bodies::orientation(EARTH, end).transpose() * Self::earth_rel(&orbit, end).normalize();
+                let ground = Seg::Surface { body: EARTH, lat: local.z.asin().to_degrees(), lon: local.y.atan2(local.x).to_degrees(), alt };
+                self.push(down, end, Seg::Arc { body: EARTH, a: Box::new(orbit), b: Box::new(ground), t0: down, t1: end });
+            }
+            _ => self.push(t_ins, end, orbit),
+        }
     }
 
     fn moon_normal(t: f64) -> DVec3 {
@@ -1055,7 +1080,7 @@ fn make_strips(t: &Trajectory, m: &Mission) -> Vec<Strip> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::missions::{db, index_of};
+    use crate::missions::{db, index_of, Status};
 
     fn traj(id: &str) -> (Trajectory, &'static Mission) {
         let m = &db().missions[index_of(id).unwrap()];
@@ -1116,6 +1141,56 @@ mod tests {
             }
             assert!(last.to_degrees() > 10.0, "{id}: po 8 min tylko {:.1}° od kosmodromu", last.to_degrees());
         }
+    }
+
+    /// Dopisane misje planetarne i księżycowe są przy celu w chwili przelotu, wejścia na orbitę i lądowania.
+    #[test]
+    fn crewed_orbital_flights_end_on_the_ground() {
+        for id in ["vostok-1", "mercury-atlas-9"] {
+            let m = &crate::missions::db().missions[crate::missions::index_of(id).unwrap()];
+            let t = build(m);
+            let alt = |jd: f64| ((t.position(jd).unwrap() - bodies::position(EARTH, jd)).length() - bodies::get(EARTH).radius) / 1000.0;
+            let end = m.end_jd.unwrap();
+            assert!(alt(end - 1e-7).abs() < 5.0, "{id}: {} km", alt(end - 1e-7));
+            assert!(alt(end - 0.03) > 120.0, "{id}");
+        }
+    }
+
+    #[test]
+    fn auto_missions_reach_their_targets() {
+        let mut bad = Vec::new();
+        // Lunar Flashlight i Lunar Trailblazer nie doleciały – ich trasa to próbki JPL
+        for m in db().missions.iter().filter(|m| m.auto && !(m.status == Status::Failed && m.horizons.is_some())) {
+            let mut at: Vec<(BodyId, f64, f64)> = Vec::new(); // ciało, chwila, dopuszczalna odległość [m]
+            match &m.traj {
+                TrajSpec::Helio { legs, .. } => {
+                    for l in legs.iter().skip(1) {
+                        if let Some(b) = l.body.as_deref().and_then(bodies::find) {
+                            at.push((b, time::parse(&l.t).unwrap(), 2.0e9));
+                        }
+                    }
+                }
+                TrajSpec::Lunar { loi, landing, flyby, .. } => {
+                    for t in [loi.as_ref(), flyby.as_ref(), landing.as_ref().map(|l| &l.t)].into_iter().flatten() {
+                        at.push((MOON, time::parse(t).unwrap() + 0.02, 6.0e7));
+                    }
+                }
+                _ => continue,
+            }
+            let t = build(m);
+            for (b, jd, max) in at {
+                match t.position(jd.min(m.end_jd.unwrap_or(f64::MAX) - 0.001)) {
+                    Some(p) => {
+                        let d = (p - bodies::position(b, jd)).length();
+                        if d > max {
+                            bad.push(format!("{}: {:.0} km od {} w {}", m.id, d / 1000.0, bodies::get(b).id, time::fmt_datetime(jd)));
+                        }
+                    }
+                    None => bad.push(format!("{}: brak położenia w {}", m.id, time::fmt_datetime(jd))),
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
     }
 
     #[test]

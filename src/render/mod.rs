@@ -555,6 +555,9 @@ impl Renderer {
     /// Klatka do bufora poza ekranem; zwraca wywołanie zwrotne do wklejenia w egui.
     pub fn render(&mut self, f: &Frame, size_pt: [f32; 2], ppp: f32, scale: f32, glass: &[([f32; 4], f32)]) -> Blit {
         self.receive_textures();
+        // bufor nie może przekroczyć największej tekstury karty (duże okno × skala interfejsu)
+        let longest = size_pt[0].max(size_pt[1]) * ppp;
+        let scale = scale.min(self.device.limits().max_texture_dimension_2d as f32 / longest.max(1.0));
         let size = [((size_pt[0] * ppp * scale).round() as u32).max(1), ((size_pt[1] * ppp * scale).round() as u32).max(1)];
         let mut gu = GlassUniform { rects: [[0.0; 4]; GLASS_MAX], amount: [[0.0; 4]; GLASS_MAX / 4], info: [0.0; 4] };
         let n = glass.len().min(GLASS_MAX);

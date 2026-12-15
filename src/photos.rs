@@ -32,6 +32,7 @@ pub fn get(ctx: &egui::Context, url: &str) -> Photo {
     s.insert(url.to_string(), Photo::Loading);
     let (ctx, url) = (ctx.clone(), url.to_string());
     std::thread::spawn(move || {
+        let _slot = slot();
         let photo = match load(&url).and_then(|bytes| decode(&bytes)) {
             Ok(img) => Photo::Ready(ctx.load_texture(format!("zdjecie:{url}"), img, egui::TextureOptions::LINEAR)),
             Err(e) => {
@@ -43,6 +44,42 @@ pub fn get(ctx: &egui::Context, url: &str) -> Photo {
         ctx.request_repaint();
     });
     Photo::Loading
+}
+
+/// Stan zdjęcia, o które już ktoś prosił (bez zaczynania pobierania).
+pub fn peek(url: &str) -> Option<Photo> {
+    store().lock().unwrap_or_else(|e| e.into_inner()).get(url).cloned()
+}
+
+/// Czy zdjęcia nie udało się pobrać.
+pub fn failed(url: &str) -> bool {
+    matches!(peek(url), Some(Photo::Failed))
+}
+
+/// Najwyżej kilka pobrań naraz (przewijana lista naszywek prosi o wiele obrazów).
+struct Slot;
+
+fn slots() -> &'static (Mutex<u32>, std::sync::Condvar) {
+    static S: (Mutex<u32>, std::sync::Condvar) = (Mutex::new(5), std::sync::Condvar::new());
+    &S
+}
+
+fn slot() -> Slot {
+    let (m, c) = slots();
+    let mut n = m.lock().unwrap_or_else(|e| e.into_inner());
+    while *n == 0 {
+        n = c.wait(n).unwrap_or_else(|e| e.into_inner());
+    }
+    *n -= 1;
+    Slot
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        let (m, c) = slots();
+        *m.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+        c.notify_one();
+    }
 }
 
 fn cache_path(url: &str) -> std::path::PathBuf {
@@ -82,6 +119,17 @@ pub struct Credit<'a> {
     pub page: Option<String>,
     pub license: Option<&'a str>,
     pub license_url: Option<&'a str>,
+}
+
+impl Credit<'_> {
+    /// Autor, źródło i licencja w jednym wierszu.
+    pub fn line(&self) -> String {
+        let mut s: Vec<&str> = Vec::new();
+        s.extend(self.author.as_deref().filter(|a| !a.is_empty()));
+        s.push(self.source);
+        s.extend(self.license);
+        s.join(", ")
+    }
 }
 
 /// Autor zdjęcia do podpisu: bez adresów, uciętych nawiasów, sklejonych słów i znaków spoza

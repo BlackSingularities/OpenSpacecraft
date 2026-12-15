@@ -96,7 +96,7 @@ pub struct MissionFilter {
     pub decades: Vec<i32>,
     /// 0 – od najstarszej, 1 – od najnowszej, 2 – wg nazwy.
     pub sort: u8,
-    /// Widok okna: 0 – lista, 1 – oś czasu, 2 – statystyki, 3 – porównanie.
+    /// Widok okna zestawień: 1 – oś czasu, 2 – statystyki, 3 – porównanie.
     pub view: u8,
     /// Misje porównywane obok siebie (identyfikatory).
     pub cmp: Vec<String>,
@@ -106,7 +106,8 @@ pub struct MissionFilter {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Menu {
     Date,
-    Bodies,
+    /// Co widać na mapie: warstwy i legenda.
+    Layers,
 }
 
 /// Stan widoku zapisywany między uruchomieniami.
@@ -119,14 +120,14 @@ pub struct Prefs {
     pub sat_filter: sats::Filter,
     pub kinds: Vec<Kind>,
     pub only_active: bool,
-    /// Lista misji pokazuje też statki z archiwum.
-    pub archive: bool,
+    /// Lista w dziale „Misje”: 0 – misje z trasą 3D, 1 – archiwum statków.
+    pub scope: u8,
     pub mf: MissionFilter,
 }
 
 impl Default for Prefs {
     fn default() -> Self {
-        Self { layers: Layers::default(), tab: Tab::Missions, catalog_open: true, sat_filter: sats::Filter::default(), kinds: Vec::new(), only_active: false, archive: true, mf: MissionFilter::default() }
+        Self { layers: Layers::default(), tab: Tab::Missions, catalog_open: true, sat_filter: sats::Filter::default(), kinds: Vec::new(), only_active: false, scope: 0, mf: MissionFilter::default() }
     }
 }
 
@@ -183,7 +184,7 @@ impl Trajs {
             return;
         }
         let (done, pending, ctx) = (self.done.clone(), self.pending.clone(), ctx.clone());
-        std::thread::spawn(move || {
+        rayon::spawn(move || {
             let m = &missions::db().missions[i];
             let t = Arc::new(traj::build(m));
             if let Ok(mut d) = done.lock() {
@@ -233,13 +234,20 @@ pub struct App {
     pub toast: Option<(String, Instant)>,
     pub settings_open: bool,
     pub help_open: bool,
-    /// Okno przeglądania misji.
+    /// Okno zestawień misji (oś czasu, statystyki, porównanie).
     pub missions_open: bool,
+    /// Rozwinięte filtry na liście misji.
+    pub filters_open: bool,
+    /// Zakładka szczegółów misji: przegląd, przebieg, budowa, dane.
+    pub mission_tab: u8,
+    /// Dział „Starty”: 0 – nadchodzące, 1 – historia.
+    pub launches_view: u8,
+    /// Łagodny początek odtwarzania (odliczanie i rozpędzanie zegara).
+    pub playback: Option<crate::playback::Playback>,
     /// Otwarte menu górnego paska i prostokąt przycisku, który je otworzył.
     pub menu: Option<(Menu, egui::Rect)>,
     pub update: Update,
     pub feedback: crate::feedback::FeedbackUi,
-    pub date_edit: Option<String>,
     /// Tekst wpisywany w oknie wyboru daty.
     pub date_text: Option<String>,
     pub hover: Option<crate::ui::scene::Pick>,
@@ -280,11 +288,17 @@ impl App {
             let ctx = cc.egui_ctx.clone();
             let t = trajs.clone();
             std::thread::spawn(move || {
-                let n = missions::db().missions.len();
-                // najpierw misje okołoziemskie i księżycowe (szybkie), potem planetarne
-                for i in 0..n {
-                    t.request(i, &ctx);
-                    std::thread::sleep(std::time::Duration::from_millis(15));
+                // najpierw misje trwające dziś i opracowane ręcznie, potem reszta; porcjami,
+                // żeby trasa właśnie wybranej misji nie czekała na koniec kolejki
+                let ms = &missions::db().missions;
+                let now = time::now();
+                let mut order: Vec<usize> = (0..ms.len()).collect();
+                order.sort_by_key(|&i| (!ms[i].live_at(now), ms[i].auto));
+                for part in order.chunks(8) {
+                    for &i in part {
+                        t.request(i, &ctx);
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(40));
                 }
             });
         }
@@ -316,10 +330,13 @@ impl App {
             settings_open: false,
             help_open: false,
             missions_open: false,
+            filters_open: false,
+            mission_tab: 0,
+            launches_view: 0,
+            playback: None,
             menu: None,
             update: Update::Idle,
             feedback: Default::default(),
-            date_edit: None,
             date_text: None,
             hover: None,
             picks: Vec::new(),
@@ -354,9 +371,19 @@ impl App {
         }
         if let Some(i) = missions::index_of(what) {
             self.select_mission(i, false);
-            self.clock.playing = std::env::var("OPENSPACECRAFT_PLAY").is_ok();
+            self.clock.playing = false;
+            match std::env::var("OPENSPACECRAFT_PLAY").as_deref() {
+                Ok("close") => self.watch_launch(i, crate::rocket::plan(i).map(|r| r.length_m as f64).unwrap_or(50.0)),
+                Ok(_) => self.select_mission(i, true),
+                Err(_) => {}
+            }
+            if let Some(t) = std::env::var("OPENSPACECRAFT_MISSION_TAB").ok().and_then(|t| t.parse().ok()) {
+                self.mission_tab = t;
+            }
         } else if let Some(b) = bodies::find(what) {
             self.select_body(b);
+        } else if let Some(n) = what.strip_prefix("sat:").and_then(|n| n.parse().ok()) {
+            self.select_sat(n);
         } else if let Some(c) = what.strip_prefix("craft:") {
             // np. craft:1977-084A – karta statku z archiwum
             let cat = crate::catalog::get();
@@ -380,15 +407,20 @@ impl App {
             self.cam.pitch = p.to_radians();
         }
         if let Ok(t) = std::env::var("OPENSPACECRAFT_TAB") {
+            self.prefs.catalog_open = t != "none";
             self.prefs.tab = match t.as_str() {
                 "sats" => Tab::Satellites,
                 "bodies" => Tab::Bodies,
                 "launches" => Tab::Launches,
-                "missions" => {
-                    self.missions_open = true;
-                    Tab::Satellites
+                "layers" => {
+                    self.menu = Some((Menu::Layers, egui::Rect::NOTHING));
+                    Tab::Missions
                 }
-                _ => Tab::Satellites,
+                "reports" => {
+                    self.missions_open = true;
+                    Tab::Missions
+                }
+                _ => Tab::Missions,
             };
         }
     }
@@ -552,15 +584,33 @@ impl App {
         self.set_focus(Focus::Sat(norad), Some(d));
     }
 
-    /// Wybór misji; `from_start` – zegar na start i odtwarzanie.
+    /// Otwiera dział w lewym panelu; ponowne wybranie otwartego – zamyka.
+    pub fn toggle_section(&mut self, tab: Tab) {
+        if self.prefs.catalog_open && self.prefs.tab == tab {
+            self.prefs.catalog_open = false;
+        } else {
+            self.prefs.tab = tab;
+            self.prefs.catalog_open = true;
+        }
+    }
+
+    /// Rakieta z bliska od chwili startu, w spokojnym tempie.
+    pub fn watch_launch(&mut self, i: usize, length_m: f64) {
+        self.select_mission(i, true);
+        let m = &missions::db().missions[i];
+        self.begin_playback(Some(i), crate::playback::title(i), m.launch_jd, 5.0, Some(length_m * 3.0));
+        if self.pending_focus.is_none() {
+            self.aim_at_launch(i);
+        }
+    }
+
+    /// Wybór misji; `from_start` – zegar na start i odtwarzanie (po ustawieniu kamery i odliczaniu).
     pub fn select_mission(&mut self, i: usize, from_start: bool) {
         let ctx_needed = self.trajs.get(i).is_none();
         self.selection = Selection::Mission(i);
         let m = &missions::db().missions[i];
         if from_start {
-            self.clock.jd = m.launch_jd - 2.0 / 1440.0;
-            self.clock.playing = true;
-            self.clock.rate = default_rate(m);
+            self.begin_playback(Some(i), crate::playback::title(i), m.launch_jd, default_rate(m), None);
         }
         if ctx_needed {
             // trajektoria jeszcze się liczy – kamera dołączy, gdy będzie gotowa
@@ -568,6 +618,10 @@ impl App {
             return;
         }
         self.pending_focus = None;
+        if from_start {
+            self.aim_at_launch(i);
+            return;
+        }
         let d = self.mission_view_dist(i);
         self.set_focus(Focus::Mission(i), Some(d));
     }
@@ -577,7 +631,9 @@ impl App {
         let jd = self.clock.jd;
         let Some(t) = self.trajs.get(i) else { return 1.0e7 };
         let Some(p) = self.mission_position(i, jd).map(|x| x.0) else {
-            return if t.frame == EARTH { 8.0e8 } else { 4.0e11 };
+            // statku nie ma w tej chwili: lot okołoziemski – cała Ziemia, dalszy – cała trasa
+            let near = matches!(missions::db().missions[i].traj, missions::TrajSpec::Orbit { .. });
+            return if near { 3.0e7 } else if t.frame == EARTH { 8.0e8 } else { 4.0e11 };
         };
         let near = traj::nearest_body(p, jd);
         if near == bodies::SUN {
@@ -779,6 +835,7 @@ impl eframe::App for App {
             self.view_ui(ui, frame);
         });
         crate::ui::missions_window::show(self, ctx);
+        self.playback_ui(ctx);
         crate::ui::menus(self, ctx);
         crate::ui::palette::show(self, ctx);
         crate::ui::windows(self, ctx);

@@ -44,7 +44,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
             ui.label(RichText::new("UTC").small().color(theme::paper_3()));
         });
     });
-    theme::para(ui, "Od daty zależy wszystko w widoku: położenia planet, satelity na orbicie i starty w lewym panelu. Misje przeglądasz osobno.");
+    theme::para(ui, "Od daty zależy wszystko w widoku: położenia planet, satelity na orbicie i starty. Lista misji od niej nie zależy.");
     ui.add_space(4.0);
 
     // rok

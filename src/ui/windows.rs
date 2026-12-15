@@ -166,7 +166,7 @@ fn help(app: &mut App, ctx: &egui::Context) {
                 ("F", "kamera na zaznaczony obiekt"),
                 ("Ctrl+K  /", "wyszukiwarka"),
                 ("D", "wybór daty"),
-                ("M", "okno misji"),
+                ("1 2 3 4", "działy: misje, satelity, starty, ciała niebieskie"),
                 ("Esc", "odznacz / zamknij"),
                 ("L  O  S", "etykiety / orbity / satelity"),
                 ("← → ↑ ↓", "obrót kamery"),
@@ -186,10 +186,10 @@ fn help(app: &mut App, ctx: &egui::Context) {
 }
 
 const TOUR: [(&str, &str); 4] = [
-    ("Witaj w OpenSpacecraft", "To trójwymiarowy atlas misji kosmicznych. Widzisz Ziemię w tej chwili – razem z tysiącami satelitów krążących po orbicie."),
-    ("Data", "Najważniejsza jest data na środku górnego paska – kliknij ją (albo naciśnij D), by wybrać dzień i godzinę. Satelity, starty i położenia planet w lewym panelu pokazują stan z tej chwili. Zegar na dole przyspiesza, cofa i przesuwa czas."),
-    ("Misje", "Przycisk Misje (M) otwiera osobne okno: przeglądaj, filtruj (załogowe, bezzałogowe, kraj, dekada, rodzaj) i sortuj – bez zmiany daty. Wybraną misję odtworzysz od startu: zobaczysz każdy etap, odłączane człony i moduły."),
-    ("Szczegóły", "Kliknij planetę, statek albo satelitę, by zobaczyć jego dane i odczyty na żywo: odległość, prędkość, wysokość i opóźnienie sygnału."),
+    ("Witaj w OpenSpacecraft", "To trójwymiarowy atlas lotów kosmicznych. Na środku jest mapa: Ziemia, planety i wszystko, co leci między nimi. Wokół niej każde miejsce ma jedno zadanie."),
+    ("U góry po lewej: co oglądasz", "Misje to loty, które odtworzysz w 3D. Satelity to obiekty krążące wokół Ziemi. Starty to rakiety – te dawne i te zapowiedziane. Ciała niebieskie to miejsca, do których polecisz kamerą. Każdy dział ma swoją barwę, tę samą na mapie."),
+    ("Po prawej: czym to jest", "Kliknij cokolwiek na mapie albo na liście. Po prawej zobaczysz, czym jest ta rzecz, i jej dane. Misję odtworzysz przyciskiem „Odtwórz od startu”: kamera doleci na miejsce, potem krótkie odliczanie i start."),
+    ("Na dole: kiedy", "Tutaj puszczasz, zatrzymujesz i przyspieszasz czas. Wybrana data jest na środku u góry – kliknij ją, by przenieść się do innego dnia. Co ma być widać na mapie, ustawisz w menu „Widok”."),
 ];
 
 fn tour(app: &mut App, ctx: &egui::Context) {

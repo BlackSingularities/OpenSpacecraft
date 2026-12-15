@@ -249,14 +249,15 @@ fn build(mi: usize, m: &Mission) -> Option<Plan> {
     Some(Plan { mission: mi, length_m: h_total, end_jd, pieces, payload })
 }
 
-fn plans() -> &'static Vec<Option<Plan>> {
-    static P: OnceLock<Vec<Option<Plan>>> = OnceLock::new();
-    P.get_or_init(|| missions::db().missions.iter().enumerate().map(|(i, m)| build(i, m)).collect())
+/// Plany liczone przy pierwszym użyciu – misji jest ponad tysiąc, a bryły zajmują pamięć.
+fn plans() -> &'static Vec<OnceLock<Option<Plan>>> {
+    static P: OnceLock<Vec<OnceLock<Option<Plan>>>> = OnceLock::new();
+    P.get_or_init(|| missions::db().missions.iter().map(|_| OnceLock::new()).collect())
 }
 
 /// Plan rakiety misji (jeśli scenariusz opisuje człony).
 pub fn plan(mi: usize) -> Option<&'static Plan> {
-    plans().get(mi)?.as_ref()
+    plans().get(mi)?.get_or_init(|| build(mi, &missions::db().missions[mi])).as_ref()
 }
 
 /// Czy w chwili `jd` rakieta jeszcze leci (albo jej człony jeszcze widać).
@@ -355,9 +356,9 @@ mod tests {
 
     #[test]
     fn plans_build_for_all_missions() {
-        let n = plans().iter().filter(|p| p.is_some()).count();
-        assert!(n > 50, "{n}");
-        for p in plans().iter().flatten() {
+        let all: Vec<_> = (0..missions::db().missions.len()).filter_map(plan).collect();
+        assert!(all.len() > 500, "{}", all.len());
+        for p in all {
             assert!(p.pieces.iter().all(|x| !x.idx.is_empty() && x.idx.iter().all(|&i| (i as usize) < x.mesh.len())));
         }
     }
